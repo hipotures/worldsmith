@@ -84,7 +84,15 @@ The same seed, two looks:
 
 Scripted flights around any world or system, an in-picture HUD in seven styles, generated music and a recorded
 soundtrack, and an offline renderer that makes films frame by frame at up to 8K. The presentation above was made
-with it.
+with it. Below is a flight in to Lauria V, a terran world (type `terran`, seed `145237`):
+
+<p align="center">
+  <a href="https://youtu.be/2jyObj279h0">
+    <img src="https://img.youtube.com/vi/2jyObj279h0/maxresdefault.jpg" alt="Watch Lauria V, a Worldsmith flight around a terran world" width="100%">
+  </a>
+  <br>
+  <a href="https://youtu.be/2jyObj279h0">▶ Watch <i>Lauria V</i> on YouTube</a>
+</p>
 
 | | |
 |:---:|:---:|

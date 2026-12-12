@@ -41,3 +41,23 @@ test('inlined scripts cannot end or swallow their element, and the music list is
   assert.equal(packed.ctx.listed, true);
   assert.deepEqual(readdirSync(path.join(tmp, 'dist', 'music', 'pack')), ['song.js']);
 });
+
+test('--site makes a folder to publish: the single file, the shipped soundtrack, the licences, nothing of your own', (t) => {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'ws-site-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  copyFileSync(path.join(ROOT, 'build.mjs'), path.join(tmp, 'build.mjs'));
+  const put = (file, text) => { mkdirSync(path.dirname(path.join(tmp, file)), { recursive: true }); writeFileSync(path.join(tmp, file), text); };
+  put('index.html', '<script src="a.js"></script>\n<script src="music/pack/library.js"></script>\n');
+  put('a.js', 'globalThis.a = 1;');
+  put('music/pack/library.js', 'globalThis.mine = 1;');
+  put('music/pack/mine.js', '// chunk');
+  put('music/soundtrack/pack/shipped.js', '// chunk');
+  put('music/soundtrack/LICENSE.md', 'CC BY 4.0');
+  put('LICENSE', 'MIT');
+  const r = spawnSync(process.execPath, [path.join(tmp, 'build.mjs'), '--site'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const site = (file) => path.join(tmp, 'dist', 'site', file);
+  assert.ok(!readFileSync(site('index.html'), 'utf8').includes('globalThis.mine'));
+  assert.deepEqual(readdirSync(site('music')), ['soundtrack']);
+  for (const file of ['music/soundtrack/pack/shipped.js', 'music/soundtrack/LICENSE.md', 'LICENSE']) assert.ok(existsSync(site(file)), file);
+});

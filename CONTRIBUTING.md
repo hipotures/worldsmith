@@ -31,6 +31,12 @@ Screenshots from the shell:
 node tools/shoot.mjs --url "index.html?shot=1&ui=0&type=terran&seed=3" --out shot.png --width 1280 --height 800
 ```
 
+## Publishing
+
+Cloudflare is connected to the repository and publishes every push to `main`. It builds with `npm run build:site`,
+then `npx wrangler deploy` serves `dist/site` as set in `wrangler.jsonc`: the single-file build as `index.html`, with
+the soundtrack beside it. It does not wait for the tests on GitHub, so run `npm test` before pushing.
+
 ## Adding a look or a type
 
 Looks are named starting points of a type: append to `src/gen/looks-solid.js` or `src/gen/looks-gas.js`. A derived
