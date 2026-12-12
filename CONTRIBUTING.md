@@ -37,6 +37,9 @@ node tools/shoot.mjs --url "index.html?shot=1&ui=0&type=terran&seed=3" --out sho
 is then published to GitHub Pages, at <https://ovidiuvio.github.io/worldsmith/>: `npm run build:site` makes
 `dist/site`, the single-file build as `index.html` with the soundtrack beside it.
 
+Cloudflare Pages is connected to the repository too and publishes the same folder at
+<https://worldsmith-an1.pages.dev/> on every push to `main`. It does not wait for the tests.
+
 ## Adding a look or a type
 
 Looks are named starting points of a type: append to `src/gen/looks-solid.js` or `src/gen/looks-gas.js`. A derived

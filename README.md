@@ -9,7 +9,7 @@
 **Procedural planets, generated in your browser.** 101 kinds of world, built on the GPU in raw WebGL2: no
 dependencies, no textures, no server. Every world is a type and a seed, so a link brings it back exactly.
 
-**[Try it in your browser](https://ovidiuvio.github.io/worldsmith/)** · [Watch the presentation](https://youtu.be/webftXg1AEs) · [Quick start](#quick-start) · [User guide](docs/GUIDE.md) ·
+**[Try it in your browser](https://ovidiuvio.github.io/worldsmith/)** ([mirror](https://worldsmith-an1.pages.dev/)) · [Watch the presentation](https://youtu.be/webftXg1AEs) · [Quick start](#quick-start) · [User guide](docs/GUIDE.md) ·
 [How it works](docs/ARCHITECTURE.md)
 
 ## A hundred and one kinds of world
