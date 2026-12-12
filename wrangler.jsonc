@@ -1,7 +1,0 @@
-// Cloudflare builds with `npm run build:site` and publishes dist/site as static files: there is no Worker script.
-// The name has to match the project name in the Cloudflare dashboard.
-{
-  "name": "worldsmith",
-  "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist/site" }
-}

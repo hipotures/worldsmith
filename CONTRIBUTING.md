@@ -33,9 +33,9 @@ node tools/shoot.mjs --url "index.html?shot=1&ui=0&type=terran&seed=3" --out sho
 
 ## Publishing
 
-Cloudflare is connected to the repository and publishes every push to `main`. It builds with `npm run build:site`,
-then `npx wrangler deploy` serves `dist/site` as set in `wrangler.jsonc`: the single-file build as `index.html`, with
-the soundtrack beside it. It does not wait for the tests on GitHub, so run `npm test` before pushing.
+Cloudflare Pages is connected to the repository and publishes every push to `main`: build command
+`npm run build:site`, output directory `dist/site` (the single-file build as `index.html`, with the soundtrack beside
+it). It does not wait for the tests on GitHub, so run `npm test` before pushing.
 
 ## Adding a look or a type
 
