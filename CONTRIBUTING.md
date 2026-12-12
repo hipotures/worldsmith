@@ -33,9 +33,9 @@ node tools/shoot.mjs --url "index.html?shot=1&ui=0&type=terran&seed=3" --out sho
 
 ## Publishing
 
-Cloudflare Pages is connected to the repository and publishes every push to `main`: build command
-`npm run build:site`, output directory `dist/site` (the single-file build as `index.html`, with the soundtrack beside
-it). It does not wait for the tests on GitHub, so run `npm test` before pushing.
+`.github/workflows/test.yml` runs the tests on every pull request and push to `main`. A push to `main` that passes
+is then published to GitHub Pages, at <https://ovidiuvio.github.io/worldsmith/>: `npm run build:site` makes
+`dist/site`, the single-file build as `index.html` with the soundtrack beside it.
 
 ## Adding a look or a type
 

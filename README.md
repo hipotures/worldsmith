@@ -9,7 +9,7 @@
 **Procedural planets, generated in your browser.** 101 kinds of world, built on the GPU in raw WebGL2: no
 dependencies, no textures, no server. Every world is a type and a seed, so a link brings it back exactly.
 
-[Watch the presentation](https://youtu.be/webftXg1AEs) · [Quick start](#quick-start) · [User guide](docs/GUIDE.md) ·
+**[Try it in your browser](https://ovidiuvio.github.io/worldsmith/)** · [Watch the presentation](https://youtu.be/webftXg1AEs) · [Quick start](#quick-start) · [User guide](docs/GUIDE.md) ·
 [How it works](docs/ARCHITECTURE.md)
 
 ## A hundred and one kinds of world
@@ -101,7 +101,8 @@ with it. Below is a flight in to Lauria V, a terran world (type `terran`, seed `
 
 ## Quick start
 
-Open `index.html` in Chrome (or another Chromium browser) or Firefox; it works straight from disk. To make one
+Open [the published app](https://ovidiuvio.github.io/worldsmith/), or download the code and open `index.html` in Chrome
+(or another Chromium browser) or Firefox; it works straight from disk. To make one
 self-contained file:
 
 ```bash

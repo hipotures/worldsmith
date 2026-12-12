@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Bundle index.html + every referenced script into one self-contained dist/worldsmith.html (no dependencies).
-// With --site it also makes dist/site, the folder a web host serves (Cloudflare Pages builds with this): that file as
+// With --site it also makes dist/site, the folder a web host serves (the GitHub Pages workflow publishes it): that file as
 // index.html, the shipped soundtrack beside it and the licences. Your own packed tracks are never part of it.
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync, cpSync, rmSync } from 'node:fs';
 import path from 'node:path';
