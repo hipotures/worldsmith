@@ -1,0 +1,15 @@
+{
+  "name": "worldsmith",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Procedural planet generator in raw WebGL2, with no dependencies",
+  "license": "MIT",
+  "author": "Ovidiu Ionescu",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  }
+}

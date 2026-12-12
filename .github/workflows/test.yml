@@ -1,0 +1,23 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # no npm install: there are no dependencies
+      - run: npm test
+        env:
+          SKIP_CHROME: '1' # the one test that needs a browser with sound stays local
+      - run: npm run build

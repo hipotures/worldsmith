@@ -1,0 +1,11 @@
+.DS_Store
+__pycache__/
+*.log
+node_modules/
+dist/
+# your own music, its library.json and the packed scripts; the soundtrack is part of the project
+/music/*
+!/music/soundtrack/
+qa/
+shot.png
+*report*.json

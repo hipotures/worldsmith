@@ -1,0 +1,56 @@
+// The sky of a world (docs/SKY.md; the model is src/gen/sky-kinds.js).  Every world has one group, "Sky" (id `sky`):
+// which pipeline draws it (the classic sky, the cosmos sky, or a vista), the light of the Milky Way and the nebula and
+// the lensing wonder of the cosmos sky, the star density both pipelines read, and the seed that arranges it all.
+//
+//   WS.gen.sky.mode(spec)   'classic' or 'cosmos': the pipeline the spec asks for
+//   WS.gen.sky.KINDS        the vistas on offer; read when the panel is built, so a new one appears without a reload
+//
+// Everything a control writes is plain JSON and passes WS.controls.sanitize.  The renderer re-bakes the sky live when a
+// path starting with `sky` changes, so every control here is `cost: 'live'`.
+(function () {
+  'use strict';
+  const WS = window.WS;
+  const CT = WS.controls;
+
+  CT.GROUPS.sky = ['Sky', 67];
+
+  /** only the cosmos pipeline has a galaxy, a nebula and a lens to shape */
+  const cosmos = (spec) => WS.gen.sky.mode(spec) === 'cosmos';
+  /** the kinds of sky the select offers: the world's own choice, every vista, then the old sky */
+  const kindOptions = () => [
+    ['auto', 'Automatic (from the world)'],
+    ...WS.gen.sky.KINDS.map((kind) => [kind.id, kind.label || kind.id]),
+    ['classic', 'Classic sky (the old one)'],
+  ];
+
+  CT.register('*', () => [{
+    id: 'sky', title: 'Sky', order: 67,
+    controls: [
+      {
+        path: 'sky.kind', label: 'Kind of sky', type: 'select', options: kindOptions(), def: 'auto', cost: 'live', random: false,
+        hint: 'Choose how the sky of this world is made: let the world decide, pick a vista, or keep the classic sky.',
+      },
+      {
+        path: 'sky.cosmos.galaxy.brightness', label: 'Milky Way light', min: 0, max: 3, step: 0.05, def: 1, format: 'x', cost: 'live', random: false, when: cosmos,
+        hint: 'How brightly the band of the Milky Way shines across the cosmos sky.',
+      },
+      {
+        path: 'sky.cosmos.nebula.brightness', label: 'Nebula light', min: 0, max: 3, step: 0.05, def: 1, format: 'x', cost: 'live', random: false, when: cosmos,
+        hint: 'How brightly the clouds of gas and dust glow in the cosmos sky.',
+      },
+      {
+        path: 'sky.starDensity', label: 'Stars', min: 0, max: 3, step: 0.05, def: 1, format: 'x', cost: 'live', random: false,
+        hint: 'How many stars fill the sky; both kinds of sky use it.',
+      },
+      {
+        path: 'sky.cosmos.lens.kind', label: 'Wonder', type: 'select', def: 'none', cost: 'live', random: false, when: cosmos,
+        options: [['none', 'None'], ['blackhole', 'Black hole'], ['einstein', 'Einstein ring'], ['cluster', 'Lensing cluster']],
+        hint: 'A wonder to bend the light of the cosmos sky: a black hole, an Einstein ring or a cluster of galaxies.',
+      },
+      {
+        path: 'sky.seed', label: 'Sky seed', type: 'seed', min: 1, max: 999999, cost: 'live', random: false,
+        hint: 'Rolls another arrangement of the same kind of sky.',
+      },
+    ],
+  }]);
+})();

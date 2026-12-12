@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worldsmith</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Planet view"></canvas>
+<div id="ui"></div>
+<!-- core -->
+<script src="src/core/namespace.js"></script>
+<script src="src/core/rng.js"></script>
+<script src="src/core/math.js"></script>
+<script src="src/core/color.js"></script>
+<script src="src/core/gl.js"></script>
+<script src="src/core/camera.js"></script>
+<script src="src/core/geometry.js"></script>
+<script src="src/shaders/common.js"></script>
+<!-- planet data and specs -->
+<script src="src/gen/types.js"></script>
+<script src="src/gen/spec.js"></script>
+<script src="src/gen/names.js"></script>
+<script src="src/gen/stats.js"></script>
+<script src="src/gen/sky-kinds.js"></script><!-- what a sky is: classic or cosmos, its kind (vista) and the intents of the modules that draw it -->
+<script src="src/gen/system.js"></script><!-- moon systems: records, the eight kinds, orbits, locking, giantshine, eclipses, the two views -->
+<!-- terrestrial generation -->
+<script src="src/gen/terrain/features.js"></script>
+<script src="src/gen/terrain/defaults.js"></script>
+<script src="src/gen/terrain/shaders-elevation.js"></script>
+<script src="src/gen/terrain/shaders-surface.js"></script>
+<script src="src/gen/terrain/cloud-systems.js"></script>
+<script src="src/gen/terrain/shaders-clouds.js"></script>
+<script src="src/gen/terrain/hydrology.js"></script>
+<script src="src/gen/terrain/baker.js"></script>
+<script src="src/gen/terrain/baked.js"></script>
+<script src="src/gen/terrain/tiled.js"></script>
+<script src="src/gen/features/land.js"></script>
+<script src="src/gen/features/cold.js"></script>
+<script src="src/gen/features/volcanic.js"></script>
+<script src="src/gen/features/special.js"></script>
+<script src="src/gen/features/provinces.js"></script>
+<script src="src/gen/presets/land.js"></script>
+<script src="src/gen/presets/water.js"></script>
+<script src="src/gen/presets/cold.js"></script>
+<script src="src/gen/presets/volcanic.js"></script>
+<script src="src/gen/presets/special.js"></script>
+<script src="src/gen/presets/gas.js"></script>
+<script src="src/gen/presets/mega-a.js"></script>
+<script src="src/gen/presets/mega-b.js"></script>
+<script src="src/gen/presets/debris.js"></script>
+<script src="src/gen/presets/anomalies.js"></script>
+<script src="src/gen/presets/zz-clouds.js"></script>
+<script src="src/gen/palettes.js"></script>
+<script src="src/gen/features/mosaic.js"></script>
+<script src="src/gen/features/regions.js"></script>
+<script src="src/gen/features/sprawl.js"></script>
+<script src="src/gen/palette-variants.js"></script>
+<script src="src/gen/variants/land.js"></script>
+<script src="src/gen/variants/water.js"></script>
+<script src="src/gen/variants/cold.js"></script>
+<script src="src/gen/variants/volcanic.js"></script>
+<script src="src/gen/variants/special.js"></script>
+<script src="src/gen/looks.js"></script>
+<script src="src/gen/looks-defaults.js"></script>
+<script src="src/gen/looks-woven.js"></script>
+<script src="src/gen/looks-solid.js"></script>
+<script src="src/gen/looks-gas.js"></script>
+<script src="src/gen/derived-solid.js"></script>
+<script src="src/gen/derived-gas.js"></script>
+<script src="src/gen/derived-mosaic.js"></script>
+<script src="src/gen/real-data.js"></script>
+<script src="src/gen/realism.js"></script>
+<script src="src/gen/terrain/geology.js"></script>
+<script src="src/gen/gas/bake.js"></script>
+<!-- renderers -->
+<script src="src/render/sky-cosmos.js"></script><!-- the cosmos sky: glue and shared GLSL of the modules below (docs/SKY.md) -->
+<script src="src/render/sky-lens.js"></script><!-- gravitational lensing and what a lens shows -->
+<script src="src/render/sky-galaxy.js"></script><!-- the 3D galaxy, from inside and from outside -->
+<script src="src/render/sky-nebula.js"></script><!-- nebulae, dark clouds, remnants -->
+<script src="src/render/sky-stars.js"></script><!-- the stars, one by one, and clusters -->
+<script src="src/render/sky.js"></script>
+<script src="src/render/post.js"></script>
+<script src="src/render/hud.js"></script><!-- the in-picture HUD: drawn into the canvas, so videos and screenshots carry it -->
+<script src="src/render/hud-styles.js"></script><!-- its styles beyond the first: cockpit, mission control, terminal, hologram, documentary -->
+<script src="src/render/credits.js"></script><!-- the end card: Worldsmith, the creator and any extra lines, drawn into the canvas after the HUD -->
+<script src="src/render/terrestrial/defaults.js"></script>
+<script src="src/render/terrestrial/atmosphere.js"></script>
+<script src="src/render/terrestrial/rings.js"></script>
+<script src="src/render/terrestrial/moons.js"></script>
+<script src="src/render/terrestrial/closeup.js"></script>
+<script src="src/render/terrestrial/renderer.js"></script>
+<script src="src/render/gas/renderer.js"></script>
+<script src="src/render/system.js"></script><!-- bodies of one system in one picture: a giant in a moon world's sky (sub-frames, the giant's light) -->
+<script src="src/render/mega/common.js"></script>
+<script src="src/render/mega/ringworld.js"></script>
+<script src="src/render/mega/loom.js"></script>
+<script src="src/render/mega/dyson.js"></script>
+<script src="src/render/special/asteroids.js"></script>
+<script src="src/render/special/broken.js"></script>
+<script src="src/render/special/shattered.js"></script>
+<script src="src/render/special/crescent.js"></script>
+<script src="src/render/special/shrouded.js"></script>
+<script src="src/render/engine.js"></script>
+<!-- music: generative ambient tracks, mixer and the recording tap -->
+<script src="src/audio/audio.js"></script>
+<script src="src/audio/tracks.js"></script>
+<script src="src/audio/library.js"></script>
+<script src="music/soundtrack/pack/library.js"></script><!-- the soundtrack that ships with the app -->
+<script src="music/pack/library.js"></script><!-- your own tracks, written by tools/pack-music.mjs; not there until then -->
+<!-- cinematic camera: shots, observation patterns, director -->
+<script src="src/cinema/shots.js"></script>
+<script src="src/cinema/system-shots.js"></script><!-- cinematography for systems: giant and moons, moon and giant (patterns offered only to worlds that have them) -->
+<script src="src/cinema/director.js"></script>
+<script src="src/cinema/mux.js"></script><!-- MP4 and Matroska / WebM writers for the offline film renderer -->
+<script src="src/cinema/render.js"></script><!-- the offline film renderer: frame by frame, several samples a frame, WebCodecs -->
+<!-- interface -->
+<script src="src/ui/styles.js"></script>
+<script src="src/ui/icons.js"></script>
+<script src="src/ui/ui.js"></script>
+<script src="src/ui/info.js"></script>
+<script src="src/ui/export.js"></script>
+<script src="src/ui/cinema.js"></script>
+<script src="src/ui/gallery.js"></script>
+<script src="src/ui/surveymap.js"></script>
+<script src="src/ui/pick.js"></script><!-- which body of the world is under the pointer, and the one selection (pure) -->
+<script src="src/ui/selection.js"></script><!-- click a body to select it: the ring and label in the view, the card in the Tune panel -->
+<script src="src/ui/controls/schema.js"></script>
+<script src="src/ui/controls/colorway.js"></script>
+<script src="src/ui/controls/tectonics.js"></script>
+<script src="src/ui/controls/terrestrial.js"></script>
+<script src="src/ui/controls/types.js"></script>
+<script src="src/ui/controls/families.js"></script>
+<script src="src/ui/controls/moons.js"></script>
+<script src="src/ui/controls/sky.js"></script>
+<script src="src/ui/controls/studio.js"></script>
+<script src="src/ui/controls/share.js"></script>
+<script src="src/ui/controls/panel.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

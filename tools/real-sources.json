@@ -1,0 +1,547 @@
+{
+ "schema": 1,
+ "notes": "Fixed inventory for tools/derive-real.py. 'root' is the --data folder basename; 'folder' and 'file' are exact item names from meta/files.tsv. crop is [left, top, right, bottom] as fractions of width/height. use=colour feeds the region colour tables. band_order is zero-based (CRISM/MDIS RTM visible RGB = bands 3,2,1 => [2,1,0]). raw_shape=[height,width,bands] and raw_dtype come from meta/finer/<folder>/meta.json; raw_offset is the local byte offset (0 for every shipped crop); expected_bytes == shape*itemsize and matches sizes.txt. No path outside an item folder is ever used.",
+ "raw_layouts": {
+  "method": "BSQ, little-endian, no local header: crop.raw/bandN.raw start at byte 0. Remote HTTP ranges in meta.json are download instructions, not local offsets. Partial files and folders marked complete=false are skipped with a warning.",
+  "mars_crism_float32": [
+   {
+    "folder": "62_mars-crism181-t0860-valles",
+    "shape": [
+     1636,
+     1611,
+     3
+    ],
+    "band_order": [
+     2,
+     1,
+     0
+    ],
+    "expected_bytes": 31627152,
+    "remote_start": 10542384
+   },
+   {
+    "folder": "63_mars-crism181-t1250-jezero",
+    "shape": [
+     1636,
+     1538,
+     3
+    ],
+    "band_order": [
+     2,
+     1,
+     0
+    ],
+    "expected_bytes": 30194016,
+    "remote_start": 10064672
+   }
+  ]
+ },
+ "regions": {
+  "sahara_erg": [
+   {
+    "root": "downloads",
+    "folder": "03_earth-colour-erg-oriental",
+    "file": "image.jpg",
+    "crop": [
+     0.15,
+     0.15,
+     0.85,
+     0.85
+    ],
+    "use": "colour"
+   }
+  ],
+  "sahara_central": [
+   {
+    "root": "downloads",
+    "folder": "03_earth-colour-erg-oriental",
+    "file": "image.jpg",
+    "crop": [
+     0.3,
+     0.25,
+     0.7,
+     0.65
+    ],
+    "use": "colour"
+   },
+   {
+    "root": "downloads",
+    "folder": "01_earth-colour-rubalkhali",
+    "file": "image.jpg",
+    "crop": [
+     0.2,
+     0.2,
+     0.7,
+     0.7
+    ],
+    "use": "colour"
+   }
+  ],
+  "libyan": [
+   {
+    "root": "downloads",
+    "folder": "01_earth-colour-rubalkhali",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.4,
+     0.6,
+     0.9
+    ],
+    "use": "colour",
+    "note": "closest approved analogue: no Libyan crop in batch 1"
+   }
+  ],
+  "arabia_rub": [
+   {
+    "root": "downloads",
+    "folder": "01_earth-colour-rubalkhali",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   }
+  ],
+  "namib": [
+   {
+    "root": "downloads",
+    "folder": "02_earth-colour-namib",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   }
+  ],
+  "australia_red": [
+   {
+    "root": "downloads",
+    "folder": "04_earth-colour-sturt",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   }
+  ],
+  "gobi": [
+   {
+    "root": "downloads",
+    "folder": "19_earth-colour-kazakh-steppe",
+    "file": "image.jpg",
+    "crop": [
+     0.05,
+     0.05,
+     0.55,
+     0.55
+    ],
+    "use": "colour"
+   }
+  ],
+  "iran_plateau": [
+   {
+    "root": "downloads",
+    "folder": "19_earth-colour-kazakh-steppe",
+    "file": "image.jpg",
+    "crop": [
+     0.45,
+     0.35,
+     0.95,
+     0.95
+    ],
+    "use": "colour"
+   }
+  ],
+  "colorado_plateau": [
+   {
+    "root": "downloads",
+    "folder": "05_earth-colour-canyonlands",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   }
+  ],
+  "atacama": [
+   {
+    "root": "downloads",
+    "folder": "17_earth-colour-uyuni",
+    "file": "image.jpg",
+    "crop": [
+     0.05,
+     0.05,
+     0.5,
+     0.5
+    ],
+    "use": "colour"
+   }
+  ],
+  "afar_volcanic": [
+   {
+    "root": "downloads",
+    "folder": "16_earth-colour-afar",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   },
+   {
+    "root": "downloads",
+    "folder": "15_earth-colour-iceland",
+    "file": "image.jpg",
+    "crop": [
+     0.2,
+     0.2,
+     0.8,
+     0.8
+    ],
+    "use": "colour"
+   }
+  ],
+  "tibet": [
+   {
+    "root": "downloads",
+    "folder": "06_earth-colour-karakoram",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   }
+  ],
+  "mexico_dry": [
+   {
+    "root": "downloads",
+    "folder": "04_earth-colour-sturt",
+    "file": "image.jpg",
+    "crop": [
+     0.5,
+     0.3,
+     0.95,
+     0.8
+    ],
+    "use": "colour"
+   }
+  ],
+  "kalahari": [
+   {
+    "root": "downloads",
+    "folder": "04_earth-colour-sturt",
+    "file": "image.jpg",
+    "crop": [
+     0.15,
+     0.45,
+     0.75,
+     0.95
+    ],
+    "use": "colour"
+   }
+  ],
+  "patagonia": [
+   {
+    "root": "downloads",
+    "folder": "08_earth-colour-wrangell",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   },
+   {
+    "root": "downloads",
+    "folder": "20_earth-colour-weld-malaspina",
+    "file": "image.jpg",
+    "crop": [
+     0.2,
+     0.2,
+     0.8,
+     0.8
+    ],
+    "use": "colour"
+   }
+  ],
+  "sahel": [
+   {
+    "root": "downloads",
+    "folder": "19_earth-colour-kazakh-steppe",
+    "file": "image.jpg",
+    "crop": [
+     0.15,
+     0.55,
+     0.85,
+     0.95
+    ],
+    "use": "colour",
+    "note": "dry-grass colour analogue"
+   }
+  ],
+  "savanna_africa": [
+   {
+    "root": "downloads",
+    "folder": "13_earth-colour-serengeti",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   },
+   {
+    "root": "downloads",
+    "folder": "14_earth-colour-okavango",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   }
+  ],
+  "steppe_kazakh": [
+   {
+    "root": "downloads",
+    "folder": "19_earth-colour-kazakh-steppe",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   }
+  ],
+  "amazon": [
+   {
+    "root": "downloads",
+    "folder": "12_earth-colour-amazon",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   }
+  ],
+  "congo": [
+   {
+    "root": "downloads",
+    "folder": "12_earth-colour-amazon",
+    "file": "image.jpg",
+    "crop": [
+     0.35,
+     0.3,
+     0.9,
+     0.9
+    ],
+    "use": "colour",
+    "note": "no Congo crop in batch 1; Amazon rainforest stands in"
+   }
+  ],
+  "temperate_europe": [
+   {
+    "root": "downloads",
+    "folder": "11_earth-colour-siberia-taiga",
+    "file": "image.jpg",
+    "crop": [
+     0.15,
+     0.15,
+     0.85,
+     0.85
+    ],
+    "use": "colour",
+    "note": "boreal analogue until a temperate crop is approved"
+   }
+  ],
+  "boreal_siberia": [
+   {
+    "root": "downloads",
+    "folder": "11_earth-colour-siberia-taiga",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   }
+  ],
+  "tundra": [
+   {
+    "root": "downloads",
+    "folder": "09_earth-colour-northslope",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   },
+   {
+    "root": "downloads",
+    "folder": "10_earth-colour-lena",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   },
+   {
+    "root": "downloads",
+    "folder": "07_earth-colour-greenland-margin",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   },
+   {
+    "root": "downloads",
+    "folder": "21_earth-colour-bmng-greenland",
+    "file": "image.jpg",
+    "crop": [
+     0.2,
+     0.2,
+     0.8,
+     0.8
+    ],
+    "use": "colour"
+   }
+  ],
+  "mars": [
+   {
+    "root": "downloads",
+    "folder": "41_mars-moon-viking-valles",
+    "file": "r70_c079.jpg",
+    "use": "colour"
+   },
+   {
+    "root": "downloads",
+    "folder": "42_mars-moon-viking-olympus",
+    "file": "r50_c033.jpg",
+    "use": "colour"
+   },
+   {
+    "root": "downloads",
+    "folder": "43_mars-moon-viking-syrtis",
+    "file": "r55_c175.jpg",
+    "use": "colour"
+   },
+   {
+    "root": "downloads",
+    "folder": "44_mars-moon-viking-highlands",
+    "file": "r77_c145.jpg",
+    "use": "colour"
+   },
+   {
+    "root": "downloads-finer-135801",
+    "folder": "62_mars-crism181-t0860-valles",
+    "file": "crop.raw",
+    "raw_shape": [
+     1636,
+     1611,
+     3
+    ],
+    "raw_dtype": "float32",
+    "band_order": [
+     2,
+     1,
+     0
+    ],
+    "raw_offset": 0,
+    "expected_bytes": 31627152,
+    "null_65535": true,
+    "use": "colour",
+    "note": "BSQ float32 bands 1,2,3 (442.6/533.7/598.9 nm); remote start 10542384, length 31627152"
+   },
+   {
+    "root": "downloads-finer-135801",
+    "folder": "63_mars-crism181-t1250-jezero",
+    "file": "crop.raw",
+    "raw_shape": [
+     1636,
+     1538,
+     3
+    ],
+    "raw_dtype": "float32",
+    "band_order": [
+     2,
+     1,
+     0
+    ],
+    "raw_offset": 0,
+    "expected_bytes": 30194016,
+    "null_65535": true,
+    "use": "colour",
+    "note": "BSQ float32 bands 1-3; remote start 10064672, length 30194016"
+   }
+  ],
+  "danakil": [
+   {
+    "root": "downloads",
+    "folder": "16_earth-colour-afar",
+    "file": "image.jpg",
+    "crop": [
+     0.55,
+     0.35,
+     0.95,
+     0.85
+    ],
+    "use": "colour"
+   }
+  ],
+  "uyuni": [
+   {
+    "root": "downloads",
+    "folder": "17_earth-colour-uyuni",
+    "file": "image.jpg",
+    "crop": [
+     0.1,
+     0.1,
+     0.9,
+     0.9
+    ],
+    "use": "colour"
+   }
+  ]
+ }
+}

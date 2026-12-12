@@ -1,0 +1,126 @@
+// The planet types of the game. `family` picks the renderer; `swatch` is the UI accent colour.  A type with a `base` is
+// derived: it is generated as that type, then shaped by its own recipe (gen/derived.js).
+(function () {
+  'use strict';
+  const WS = window.WS;
+  const T = (id, name, category, family, swatch, description, extra) => ({ id, name, category, family, swatch, description, ...extra });
+
+  const TYPES = [
+    T('desert', 'Desert', 'Telluric / Dry', 'terrestrial', '#d6a05a', 'Arid, sandy worlds with extreme daytime heat, scarce surface water, and sparse vegetation.'),
+    T('arid', 'Arid', 'Telluric / Dry', 'terrestrial', '#b98456', 'Dry, rocky planets covered in scrubland, mesas, and dust plains with limited seasonal rainfall.'),
+    T('savannah', 'Savannah', 'Telluric / Dry', 'terrestrial', '#b9a04e', 'Warm, semi-arid worlds dominated by vast grassy plains, scattered trees, and distinct wet/dry seasons.'),
+    T('dune', 'Dune', 'Telluric / Dry', 'terrestrial', '#e0a04a', 'Hyper-arid erg worlds buried beneath continent-spanning seas of shifting sand dunes and fierce dust storms.'),
+    T('badlands', 'Badlands', 'Telluric / Dry', 'terrestrial', '#b5563a', 'Eroded, wind-carved canyon worlds of layered red sedimentary rock, salt flats, and dry riverbeds.'),
+    T('salt-flat', 'Salt Flat', 'Telluric / Dry', 'terrestrial', '#e6ddd0', 'Sun-bleached worlds dominated by blindingly bright evaporite basins from ancient evaporated oceans.'),
+    T('ocean', 'Ocean', 'Telluric / Wet', 'terrestrial', '#1f5f9e', 'Hydrosphere worlds almost entirely covered by deep liquid water oceans, dotted with scattered archipelagos.'),
+    T('continental', 'Continental', 'Telluric / Wet', 'terrestrial', '#4f8a5a', 'Earth-like worlds featuring balanced continents, large oceans, and diverse temperate to tropical ecosystems.'),
+    T('terran', 'Terran', 'Telluric / Fertile', 'terrestrial', '#3f86c4', 'Lush, Earth-analog worlds with mild climates, abundant liquid water, and rich biodiversity.'),
+    T('tropical', 'Tropical', 'Telluric / Wet', 'terrestrial', '#1f9c7a', 'Hot, humid worlds blanketed in dense rainforests, swamps, and warm shallow seas.'),
+    T('jungle', 'Jungle', 'Telluric / Fertile', 'terrestrial', '#2f7d32', 'Sweltering, hyper-fertile worlds choked with thick canopy vegetation and aggressive fauna.'),
+    T('swamp', 'Swamp', 'Telluric / Wet', 'terrestrial', '#5b6e46', 'Low-lying, mist-shrouded marsh worlds of stagnant bayous, mangrove forests, and peat bogs.'),
+    T('archipelago', 'Archipelago', 'Telluric / Wet', 'terrestrial', '#27a3b0', 'Shallow-sea worlds fragmented into thousands of volcanic island chains, reefs, and narrow straits.'),
+    T('pelagic', 'Pelagic', 'Telluric / Wet', 'terrestrial', '#123f73', 'Abyssal waterworlds with zero dry land, featuring planetary-scale ocean currents and floating kelp mats.'),
+    T('arctic', 'Arctic', 'Telluric / Cold', 'terrestrial', '#cfe3ee', 'Frigid worlds locked in permanent winter, featuring vast ice sheets, snowfields, and frozen seas.'),
+    T('tundra', 'Tundra', 'Telluric / Cold', 'terrestrial', '#8f9a7a', 'Sub-arctic worlds with permafrost subsoils, hardy mosses, lichens, and brief, cool summers.'),
+    T('alpine', 'Alpine', 'Telluric / Cold', 'terrestrial', '#9fb3c4', 'Cold, mountainous worlds characterized by jagged snow-capped peaks, high-altitude valleys, and thin air.'),
+    T('glacial', 'Glacial', 'Telluric / Cold', 'terrestrial', '#a9d4e8', 'Snowball worlds undergoing global ice ages where grinding glaciers carve deep fjords across every continent.'),
+    T('forest', 'Forest', 'Telluric / Fertile', 'terrestrial', '#3b6b34', 'Temperate worlds covered almost continuously in dense deciduous and evergreen woodlands.'),
+    T('atoll', 'Atoll', 'Telluric / Fertile', 'terrestrial', '#3cc6c0', 'Warm oceanic worlds filled with shallow coral lagoons, ring-shaped reefs, and fertile tropical islands.'),
+    T('mediterranean', 'Mediterranean', 'Telluric / Temperate', 'terrestrial', '#7f9a55', 'Warm, coastal worlds with dry summers, mild rainy winters, and abundant arable land.'),
+    T('boreal', 'Boreal', 'Telluric / Temperate', 'terrestrial', '#35574a', 'Cool northern-climate worlds dominated by vast coniferous taiga forests, lakes, and peatlands.'),
+    T('monsoon', 'Monsoon', 'Telluric / Temperate', 'terrestrial', '#2e8f8a', 'Warm worlds shaped by intense seasonal wind shifts and torrential, cyclical rainstorms.'),
+    T('steppes', 'Steppes', 'Telluric / Temperate', 'terrestrial', '#a89b66', 'Wind-swept, semi-arid temperate grasslands with extreme temperature swings and few trees.'),
+    T('snow', 'Snow', 'Telluric / Cold', 'terrestrial', '#e3ecf3', 'Cold worlds experiencing near-constant snowfall, dense pine forests, and frozen rivers.'),
+    T('prairie', 'Prairie', 'Telluric / Temperate', 'terrestrial', '#a3ab4f', 'Fertile, rolling mid-latitude plains carpeted in tall grasses, winding rivers, and rich topsoil.'),
+    T('highland', 'Highland', 'Telluric / Temperate', 'terrestrial', '#7d8f6a', 'Tectonically uplifted plateau worlds of windswept mesas, terraced cliffs, and cool cloud-forest valleys.'),
+    T('ash', 'Ash', 'Telluric / Sterile', 'terrestrial', '#6d6a68', 'Geologically unstable worlds blanketed in volcanic soot, gray dust, and choking particulate clouds.'),
+    T('ice', 'Ice', 'Telluric / Sterile', 'terrestrial', '#bfe0ee', 'Cryogenic worlds encased in kilometers-thick glacial crusts with virtually no exposed rock or liquid surface water.'),
+    T('lava', 'Lava', 'Telluric / Sterile', 'terrestrial', '#e2561c', 'Scorched, hyper-volcanic worlds crisscrossed by rivers of magma and tectonic fissures.'),
+    T('molten', 'Molten', 'Uninhabitable', 'terrestrial', '#ff7a1a', 'Uninhabitable worlds with surfaces entirely or mostly composed of glowing liquid rock.'),
+    T('barren', 'Barren', 'Telluric / Sterile', 'terrestrial', '#8c8884', 'Airless, cratered rocky worlds devoid of native life, magnetic fields, or surface liquids.'),
+    T('frozen', 'Frozen', 'Uninhabitable', 'terrestrial', '#c9b9b0', 'Uninhabitable outer-system worlds composed of rock and frozen volatiles far below water\'s freezing point.'),
+    T('toxic', 'Toxic', 'Telluric / Sterile', 'terrestrial', '#b8b34a', 'Worlds shrouded in dense, corrosive atmospheres of sulfuric acid, ammonia, or lethal greenhouse gases.'),
+    T('sulfuric', 'Sulfuric', 'Telluric / Sterile', 'terrestrial', '#e3c23c', 'Yellow-ochre volcanic worlds coated in sulfur deposits, acid geysers, and boiling brimstone pools.'),
+    T('hydrocarbon', 'Hydrocarbon', 'Telluric / Exotic', 'terrestrial', '#d08a35', 'Frigid, orange-hazed Titan-like worlds featuring dark liquid methane and ethane seas and organic tholin dunes.'),
+    T('ammonia', 'Ammonia', 'Telluric / Exotic', 'terrestrial', '#9fd1c9', 'Cold, high-pressure worlds with liquid ammonia oceans and pale-blue nitrogen-methane skies.'),
+    T('carbon', 'Carbon', 'Telluric / Exotic', 'terrestrial', '#3a3634', 'Dark, graphite-crusted worlds formed in carbon-rich systems, studded with tar lakes and diamond-bearing strata.'),
+    T('crystalline', 'Crystalline', 'Telluric / Exotic', 'terrestrial', '#8fd0ff', 'Mineral-dense worlds where massive translucent quartz and silicate crystal formations refract starlight.'),
+    T('metallic', 'Metallic', 'Telluric / Exotic', 'terrestrial', '#a9a49c', 'Stripped planetary cores of dense iron and nickel with shimmering, cratered metal plains.'),
+    T('tidally-locked', 'Tidally Locked', 'Telluric / Exotic', 'terrestrial', '#c07a52', 'Synchronous-rotation worlds with a scorched permanent dayside, frozen nightside, and a narrow habitable twilight ring.'),
+    T('subsurface-ocean', 'Subsurface Ocean', 'Telluric / Exotic', 'terrestrial', '#c9d6dd', 'Europa-like icy shells crisscrossed by reddish tectonic lineae concealing vast, warm abyssal oceans beneath.'),
+    T('geothermal', 'Geothermal', 'Telluric / Exotic', 'terrestrial', '#5fae8a', 'Frigid outer-orbit worlds warmed from within by intense tidal heating, sustaining lush hydrothermal oasis valleys.'),
+    T('bioluminescent', 'Bioluminescent', 'Special / Biological', 'terrestrial', '#35e0d0', 'Dimly lit worlds whose native flora and fungal forests glow in vibrant cyan, violet, and emerald patterns.'),
+    T('fungal', 'Fungal', 'Special / Biological', 'terrestrial', '#a86bb0', 'Spore-choked worlds overrun by colossal mycelial networks, towering shelf-fungi, and glowing marshlands.'),
+    T('gaia-world', 'Gaia World', 'Special / Habitable', 'terrestrial', '#4fd07a', 'Paradise worlds with ideal climate zones everywhere, offering 100% habitability to all organic species.'),
+    T('tomb-world', 'Tomb World', 'Special / Habitable', 'terrestrial', '#8a7f5c', 'Irradiated, ash-choked ruins of former civilizations devastated by nuclear or orbital apocalypse.'),
+    T('relic-world', 'Relic World', 'Special / Habitable', 'terrestrial', '#b8a56a', 'Decayed, overgrown planetary cities from a fallen precursor empire, rich in ancient artifacts and research sites.'),
+    T('irradiated', 'Irradiated', 'Telluric / Sterile', 'terrestrial', '#9be04a', 'Blasted worlds orbiting flare stars or pulsars, scarred by ionized storms, auroras, and glassed craters.'),
+    T('super-earth', 'Super-Earth', 'Telluric / Habitable', 'terrestrial', '#4c8fb0', 'High-gravity terrestrial worlds with flattened topography, dense atmospheres, and vast shallow island-studded seas.'),
+    T('ecumenopolis', 'Ecumenopolis', 'Special / Artificial', 'terrestrial', '#ffc56e', 'A planet-wide metropolis where the entire natural surface has been paved over into towering urban arcologies.'),
+    T('hive-world', 'Hive World', 'Special / Biological', 'terrestrial', '#9a3f6a', 'A world completely assimilated into a single living super-organism tailored exclusively for a gestalt Hive Mind.'),
+    T('machine-world', 'Machine World', 'Special / Artificial', 'terrestrial', '#6f7f8f', 'A stripped, lifeless industrial planet covered in server farms, power grids, and factories for synthetic empires.'),
+    T('nanite-world', 'Nanite World', 'Special / Artificial', 'terrestrial', '#b8c2c8', 'A gray-goo landscape composed entirely of self-replicating microscopic machines reshaped at will.'),
+    T('cybernetic', 'Cybernetic', 'Special / Artificial', 'terrestrial', '#4fd0a8', 'A techno-organic world where vast metallic circuit-grids and cooling spires fuse seamlessly with natural continents.'),
+    T('ring-world', 'Ring World', 'Artificial Megastructure', 'ringworld', '#79b8ff', 'A colossal artificial band encircling a star, providing vast, pristine habitable surface area on its inner face.'),
+    // hidden: out of scope for now. createSpec still builds it; the type browser, atlas and QA tools skip it.
+    T('orbital-habitat', 'Orbital Habitat', 'Artificial Megastructure', 'habitat', '#b0c4de', 'A self-sustaining deep-space station constructed in orbit around planetary bodies to house populations and industry.', { hidden: true }),
+    T('noetic-loom', 'Noetic Loom', 'Artificial Megastructure', 'loom', '#c58bff', 'A ringed megastructure woven around an artificial brain, thinking on the scale of a small world.', { seedHash: 3655219326 }),
+    T('dyson-swarm', 'Dyson Swarm', 'Artificial Megastructure', 'dyson', '#ffb347', 'A dense constellation of orbital solar-collector mirrors and habitats harvesting energy directly around a star.'),
+    T('gas-giant', 'Gas Giant', 'Uninhabitable', 'gas', '#d8b48a', 'Massive planets composed predominantly of hydrogen and helium swirling around a dense core, lacking a solid surface.'),
+    T('hot-gas-giant', 'Hot Gas Giant', 'Gas Giant', 'gas', '#e0784a', 'Close-orbiting gas giants superheated by their parent star, generating extreme thermal winds and heavy isotopes.'),
+    T('temperate-gas-giant', 'Temperate Gas Giant', 'Gas Giant', 'gas', '#d9cdb4', 'Mid-orbit gas giants with banded cloud decks and moderate upper-atmosphere temperatures suitable for floating harvesters.'),
+    T('cold-gas-giant', 'Cold Gas Giant', 'Gas Giant', 'gas', '#c7b98f', 'Frigid outer-system gas giants rich in frozen ammonia clouds, methane, and rare volatile resources.'),
+    T('ice-giant', 'Ice Giant', 'Gas Giant', 'gas', '#4a8fd4', 'Deep-azure Uranus/Neptune-class worlds rich in water, ammonia, and methane ices with supersonic jet streams.'),
+    T('hot-jupiter', 'Hot Jupiter', 'Gas Giant', 'gas', '#8a2a24', 'Scorched, tidally locked gas giants glowing dark crimson on their dayside with silicate rain and supersonic winds.'),
+    T('gas-methane', 'Gas Methane', 'Gas Giant', 'gas', '#5fb7c9', 'Blue-tinted gas worlds with thick atmospheres rich in methane, prized for late-game industrial extraction.'),
+    T('gas-hydrogen', 'Gas Hydrogen', 'Gas Giant', 'gas', '#c9a27a', 'Colossal gas planets dominated by metallic and gaseous hydrogen, yielding high science and energy outputs.'),
+    T('gas-helium', 'Gas Helium', 'Gas Giant', 'gas', '#e6d9c6', 'Dense, helium-rich gas giants harnessed by advanced empires for fusion fuel and wealth generation.'),
+    T('asteroids', 'Asteroids', 'Special / Belt', 'asteroids', '#9a8a7a', 'Dense orbital fields of mineral-rich rock and metal fragments colonized via zero-gravity mining outposts.'),
+    T('crescent', 'Crescent', 'Special / Faction', 'crescent', '#7ff0e0', 'Hidden, ethereal sanctuary habitats that are phased into reality only for a while.'),
+    T('broken', 'Broken', 'Uninhabitable', 'broken', '#d06a3a', 'A planet fractured into massive drifting chunks by catastrophic tectonic failure or ancient superweapons.'),
+    T('shattered', 'Shattered', 'Uninhabitable', 'shattered', '#ff8a4a', 'The scattered, glowing debris field of a world completely obliterated by a planet-cracking weapon.'),
+    T('shrouded', 'Shrouded', 'Uninhabitable', 'shrouded', '#9b4dff', 'A world consumed by extradimensional psionic storms, rendering it uninhabitable and shrouded in purple energy.'),
+    T('rust-desert', 'Rust Desert', 'Telluric / Dry', 'terrestrial', '#b8683c', 'Rust-orange dust over dark volcanic ground, split by great rifts and capped with ice at both poles under thin air.', { base: 'arid' }),
+    T('two-tone-moon', 'Two-Tone Moon', 'Telluric / Sterile', 'terrestrial', '#8a7a68', 'Airless moons with one soot-dark hemisphere and one bright with ice, meeting along a ragged frontier.', { base: 'barren' }),
+    T('dark-ice-moon', 'Dark Ice Moon', 'Telluric / Sterile', 'terrestrial', '#7a6450', 'Ancient dark ice and rock, saturated from pole to pole with small bright impact sites.', { base: 'barren' }),
+    T('grooved-ice-moon', 'Grooved Ice Moon', 'Telluric / Sterile', 'terrestrial', '#9a9084', 'Large icy moons where old dark terrain is cut by paler bands of grooved, younger ice.', { base: 'subsurface-ocean' }),
+    T('greenhouse', 'Greenhouse', 'Uninhabitable', 'terrestrial', '#e4d4ac', 'A runaway greenhouse sealed under a pale, nearly unbroken deck of corrosive cloud.', { base: 'toxic' }),
+    T('eyeball', 'Eyeball World', 'Telluric / Exotic', 'terrestrial', '#2a6a9a', 'Tidally locked ice worlds with one dark sea held open beneath a motionless sun.', { base: 'glacial' }),
+    T('crimson-forest', 'Crimson Forest', 'Telluric / Exotic', 'terrestrial', '#8a3426', 'Living worlds of dim orange suns, where vegetation grows wine-red and rust to catch the weaker light.', { base: 'continental' }),
+    T('haze-ocean', 'Deep Haze Ocean', 'Telluric / Exotic', 'terrestrial', '#9fc0dc', 'Global seas beneath a deep, pale hydrogen sky that softens everything under it.', { base: 'pelagic' }),
+    T('ember-ice', 'Ember Ice', 'Telluric / Exotic', 'terrestrial', '#e0803a', 'Frozen worlds broken by volcanic provinces whose glow carries far into the night.', { base: 'glacial' }),
+    T('industrial-wasteland', 'Industrial Wasteland', 'Telluric / Sterile', 'terrestrial', '#8a786a', 'Grasslands stripped to grey-brown spoil by generations of industry, under a permanent smog.', { base: 'savannah' }),
+    T('azure-giant', 'Azure Giant', 'Gas Giant', 'gas', '#4a80dc', 'Warm giants too hot for cloud, scattering a flawless blue from pole to limb.', { base: 'ice-giant' }),
+    T('alkali-giant', 'Alkali Giant', 'Gas Giant', 'gas', '#7a3c40', 'Sombre plum-brown giants whose sodium and potassium vapours swallow the starlight.', { base: 'hot-gas-giant' }),
+    T('rose-giant', 'Rose Giant', 'Gas Giant', 'gas', '#c4548c', 'Young giants still warm from formation, banded in deep magenta and rose.', { base: 'gas-giant' }),
+    T('cobalt-giant', 'Cobalt Storm Giant', 'Gas Giant', 'gas', '#2058b0', 'Deep cobalt giants of silicate haze, torn by dense turbulence and pale storm ovals.', { base: 'hot-gas-giant' }),
+    T('furnace-giant', 'Furnace Giant', 'Gas Giant', 'gas', '#f0a050', 'Giants orbiting so close that their daysides glow from orange to white heat.', { base: 'hot-jupiter' }),
+    T('verdant-giant', 'Verdant Giant', 'Gas Giant', 'gas', '#3ca850', 'Rare luminous-green giants crowned with bright aurora.', { base: 'gas-methane' }),
+    T('haze-dwarf', 'Haze Dwarf', 'Gas Giant', 'gas', '#a9bac4', 'Small giants smothered in a smooth, bright grey-blue haze that hides everything beneath.', { base: 'gas-helium' }),
+    T('biosphere-giant', 'Biosphere Giant', 'Gas Giant', 'gas', '#9aae86', 'Temperate giants whose water clouds carry drifting life, freckling the sage bands with dark blooms.', { base: 'temperate-gas-giant' }),
+    T('ochre-fracture', 'Ochre Fracture', 'Telluric / Cold', 'terrestrial', '#c4845c', 'Salmon-coloured icy moons split by fields of dark ground and webs of long, fine fractures.', { base: 'barren' }),
+    T('tholin-mosaic', 'Tholin Mosaic', 'Telluric / Cold', 'terrestrial', '#b07a58', 'Frozen worlds where pale peach plains meet maroon, tholin-stained ground along ragged, streaked borders.', { base: 'barren' }),
+    T('sage-ice', 'Sage Ice', 'Telluric / Cold', 'terrestrial', '#9cb0a8', 'White icy worlds broken by sage and slate-green patches of older, mineral-rich ice.', { base: 'barren' }),
+    T('teal-ice', 'Teal Ice', 'Telluric / Cold', 'terrestrial', '#6a9e9a', 'Pale blue icy moons with broad teal provinces, crossed by thin fractures and small pits.', { base: 'barren' }),
+    T('ash-rust', 'Ash and Rust', 'Telluric / Cold', 'terrestrial', '#8e8a86', 'Grey, frost-dusted moons with charcoal bands, rust deposits and countless small pits.', { base: 'barren' }),
+    T('rose-slate', 'Rose Slate', 'Telluric / Cold', 'terrestrial', '#b8a4bc', 'Rocky ice worlds mottled rose-white and slate blue beneath a dense record of small impacts.', { base: 'barren' }),
+    T('jasper-marble', 'Jasper Marble', 'Telluric / Exotic', 'terrestrial', '#8a5040', 'Dry worlds marbled in brick red and slate blue under thin streaks of white cloud.', { base: 'arid' }),
+    T('crimson-ember', 'Crimson Ember', 'Telluric / Sterile', 'terrestrial', '#b02a1c', 'Near-black crusts broken by ragged fields of red molten ground that glow day and night.', { base: 'barren' }),
+    T('storm-marble', 'Storm Marble', 'Telluric / Dry', 'terrestrial', '#8a6c56', 'Worlds of bare umber rock wrapped in long, flowing bands of storm cloud.', { base: 'arid' }),
+    T('olive-marble', 'Olive Marble', 'Telluric / Exotic', 'terrestrial', '#74724a', 'Lifeless mineral worlds of olive and moss-dark rock, stained amber and veiled in pale cloud.', { base: 'arid' }),
+    T('emerald-world', 'Emerald World', 'Telluric / Fertile', 'terrestrial', '#2fb36e', 'Lush worlds of emerald forest and jade-green shallow seas, where nearly everything that can grow has turned the whole planet green.', { base: 'tropical' }),
+  ];
+
+  const byId = new Map(TYPES.map((t) => [t.id, t]));
+  WS.gen.TYPES = TYPES;
+  /** the number a type's worlds are seeded from: that of its id, unless the type says `seedHash` (so that a type can be
+   *  renamed without changing any world) */
+  WS.gen.typeHash = (id) => byId.get(id)?.seedHash ?? WS.core.rng.hashString(id);
+  /** the type whose renderer settings, controls and map style a spec follows (its own, unless it is derived) */
+  WS.gen.baseOf = (spec) => spec.baseType || spec.typeId;
+  /** the types offered to players and covered by QA (every type except the hidden ones) */
+  WS.gen.visibleTypes = () => TYPES.filter((t) => !t.hidden);
+  /** accepts an id ("salt-flat") or a display name ("Salt Flat") */
+  WS.gen.type = (key) => byId.get(key) || TYPES.find((t) => t.name.toLowerCase() === String(key).toLowerCase()) || null;
+  WS.gen.categories = () => [...new Set(TYPES.map((t) => t.category))];
+})();
