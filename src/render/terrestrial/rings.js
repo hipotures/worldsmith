@@ -251,7 +251,7 @@ void main() {
       if (!params?.enabled) return;
       if (!this.program) {
         const glu = this.ctx.glu;
-        this.program = glu.screenSchedule ? glu.screenSchedule(FS, { name: 'terra-rings', priority: 1 }) : glu.screen(FS, { name: 'terra-rings' });
+        this.program = glu.screenSchedule ? WS.core.Passes.screenSchedule(glu, FS, { name: 'terra-rings', priority: 1 }) : WS.core.Passes.screen(glu, FS, { name: 'terra-rings' });
       }
       const key = JSON.stringify([params.seed, params.style, params.color, params.color2, params.dust, params.brightness]);
       if (key === this.key) return;

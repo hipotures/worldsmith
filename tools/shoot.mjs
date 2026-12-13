@@ -6,7 +6,7 @@
 //
 // Options: --width 1280 --height 800 --dpr 1 --wait-for "<js expr>" --eval "<js run before wait>"
 //          --eval-after "<js run after wait; its JSON result is reported>" --settle 0 --timeout 120000
-//          --report report.json --keep-going
+//          --report report.json --keep-going --angle d3d11|gl|vulkan|metal|swiftshader (default: metal on macOS, the browser's own elsewhere)
 // Relative URLs resolve against the project root (parent of tools/) and are loaded with file://.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -44,7 +44,7 @@ const toUrl = (u) => {
 
 const profile = mkdtempSync(path.join(process.env.SHOOT_TMP || tmpdir(), 'ws-chrome-'));
 const chrome = spawn(CHROME, [
-  '--headless=new', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--enable-gpu', '--ignore-gpu-blocklist', '--enable-webgl',
+  '--headless=new', ...(opt('angle') ? [`--use-angle=${opt('angle')}`] : process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--enable-gpu', '--ignore-gpu-blocklist', '--enable-webgl',
   `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--use-mock-keychain', '--password-store=basic',
   '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
   '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
@@ -61,7 +61,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function devtoolsUrl() {
   const f = path.join(profile, 'DevToolsActivePort');
   for (let i = 0; i < 200; i++) {
-    if (existsSync(f)) { const [port, p] = readFileSync(f, 'utf8').trim().split('\n'); if (p) return `ws://127.0.0.1:${port}${p}`; }
+    if (existsSync(f)) { try { const [port, p] = readFileSync(f, 'utf8').trim().split('\n'); if (p) return `ws://127.0.0.1:${port}${p}`; } catch {} } // (Chrome may still hold it open)
     await sleep(100);
   }
   throw new Error('Chrome did not start: ' + chromeErr);

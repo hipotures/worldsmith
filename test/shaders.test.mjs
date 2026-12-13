@@ -96,8 +96,6 @@ test('Passes.terrestrialPlan produces minimal valid orbit and closeup plans for 
     }
     const low = Passes.terrestrialPlan(spec, params, { id: 'low' }, { hasGiant: false, hasBed: !!spec.surface?.geology });
     assert.equal(low.needCloseup, false, `${t.id}: low quality skips closeup`);
-    const safe = Passes.terrestrialPlan(spec, params, { id: 'high' }, { safeMode: true });
-    assert.equal(safe.needCloseup, false, `${t.id}: safeMode skips closeup`);
   }
 
   // Orbit key updates when live toggles change
@@ -124,8 +122,6 @@ test('Passes.cosmosSkyPlan splits sky passes and gates HAS_LENS across all vista
     assert.equal(plan.hasLens, expectLens, `vista ${k.id}: hasLens`);
     assert.equal(!!plan.pixelDefines.HAS_LENS, expectLens, `vista ${k.id}: pixel HAS_LENS`);
   }
-  const safePlan = Passes.cosmosSkyPlan({ uniforms: { uLayers: 15, uLensKind: 1 } }, { safeMode: true });
-  assert.equal(safePlan.mode, 'classic');
 });
 
 test('Passes.Manager schedules needed passes, falls back while compiling, and degrades optional passes on error/timeout', () => {

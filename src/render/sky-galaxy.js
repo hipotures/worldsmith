@@ -105,6 +105,14 @@ float gxN(vec3 p, uint s) {
   vec3 i = floor(p), f = p - i;
   ivec3 c = ivec3(i);
   vec3 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+#ifdef NOISE_LOOP
+  float v[8];   // the corners in a loop (inlined at dozens of sites); the same operations and blend as written out
+  for (int k = uZero; k < 8; k++) {
+    ivec3 o = ivec3(k & 1, (k >> 1) & 1, k >> 2);
+    v[k] = gxGrad(gxHash(c + o, s), f - vec3(o));
+  }
+  return mix(mix(mix(v[0], v[1], w.x), mix(v[2], v[3], w.x), w.y), mix(mix(v[4], v[5], w.x), mix(v[6], v[7], w.x), w.y), w.z);
+#else
   float n000 = gxGrad(gxHash(c, s), f);
   float n100 = gxGrad(gxHash(c + ivec3(1, 0, 0), s), f - vec3(1.0, 0.0, 0.0));
   float n010 = gxGrad(gxHash(c + ivec3(0, 1, 0), s), f - vec3(0.0, 1.0, 0.0));
@@ -114,6 +122,7 @@ float gxN(vec3 p, uint s) {
   float n011 = gxGrad(gxHash(c + ivec3(0, 1, 1), s), f - vec3(0.0, 1.0, 1.0));
   float n111 = gxGrad(gxHash(c + ivec3(1, 1, 1), s), f - vec3(1.0, 1.0, 1.0));
   return mix(mix(mix(n000, n100, w.x), mix(n010, n110, w.x), w.y), mix(mix(n001, n101, w.x), mix(n011, n111, w.x), w.y), w.z);
+#endif
 }
 const mat3 GX_ROT = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
 

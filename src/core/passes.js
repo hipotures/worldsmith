@@ -53,7 +53,7 @@
     else if (r2.types !== false && spec.hydrology?.enabled === false && craterDetail > 0.15) closeKind = 1;
 
     let needCloseup = false;
-    if (q.id !== 'low' && !opts.safeMode && (opts.closeAll || spec.shading?.closeup !== false)) {
+    if (q.id !== 'low' && (opts.closeAll || spec.shading?.closeup !== false)) {
       if (base === 'barren') {
         needCloseup = !spec.terrain?.iceShell?.enabled && airless && hasCraters;
       } else if (r2.types !== false) {
@@ -105,10 +105,7 @@
    * Computes the minimal ordered multi-pass bake plan and pixel defines for a cosmos sky.
    * Pure JS (no WebGL), safe to run in Node tests.
    */
-  function cosmosSkyPlan(layout, opts = {}) {
-    if (opts.safeMode) {
-      return { mode: 'classic', hasLens: false, passes: [], pixelDefines: undefined, key: 'classic' };
-    }
+  function cosmosSkyPlan(layout) {
     const u = layout?.uniforms || {};
     const mask = u.uLayers ?? 15;
     const hasLens = ((mask & 8) !== 0) && (u.uLensKind ?? 0) > 0.5;
@@ -135,9 +132,9 @@
     };
   }
 
-  function ringworldPlan(quality, opts = {}) {
+  function ringworldPlan(quality) {
     return {
-      needNear: !opts.safeMode && quality?.id !== 'low',
+      needNear: quality?.id !== 'low',
       deferNear: true,
     };
   }
@@ -150,6 +147,7 @@
       this.glu = glu;
       this.entries = new Map();
       this.order = [];
+      this.declared = new Set();      // programs declared with add()
       for (const def of defs) {
         const entry = {
           def,
@@ -166,6 +164,16 @@
         this.entries.set(def.id, entry);
         this.order.push(entry);
       }
+    }
+
+    /** declare one program as a pass of this manager and start its compile ({defer: true} queues it); identical
+     *  declarations share the Program */
+    add({ vs, fs, defines, name, priority, heavy, defer }) {
+      const opts = { defines, name, priority, heavy };
+      const g = this.glu;
+      const prog = vs ? (defer ? g.schedule(vs, fs, opts) : g.program(vs, fs, opts)) : (defer ? g.screenSchedule(fs, opts) : g.screen(fs, opts));
+      this.declared.add(prog);
+      return prog;
     }
 
     sync(state) {
@@ -275,6 +283,27 @@
       }
     }
 
+    /** resolves (with the manager) once every needed pass is compiled and checked; rejects with the error of a pass that
+     *  is not optional. Replaces glu.compileAll for the bakes: their programs come through the manager like the rest. */
+    whenReady(state = {}, { pollMs = 16 } = {}) {
+      return new Promise((resolve, reject) => {
+        const poll = () => {
+          try {
+            const gl = this.glu.gl;
+            if (gl && gl.isContextLost && gl.isContextLost()) {
+              reject(Object.assign(new Error('The graphics context was lost while the shaders were compiling.'), { contextLost: true }));
+              return;
+            }
+            this.sync(state);
+            if (this.glu.pumpCompiles) this.glu.pumpCompiles();   // the queue also moves when no frame loop pumps it (tiled export)
+            if (this.order.every((e) => !e.needed || e.degraded || (e.readyProgram && !e.pendingProgram))) { resolve(this); return; }
+          } catch (e) { reject(e); return; }
+          setTimeout(poll, pollMs);
+        };
+        poll();
+      });
+    }
+
     inspect() {
       return {
         passes: this.order.map((e) => {
@@ -300,5 +329,104 @@
     }
   }
 
-  WS.core.Passes = { terrestrialPlan, cosmosSkyPlan, ringworldPlan, Manager };
+  /**
+   * A program too large for one pass, run as a chain of passes over each tile of a bake. The passes before the last
+   * draw into float32 scratch array textures of the tile's size, so every value crosses from one pass to the next
+   * unchanged; the last pass draws into the real targets.
+   * passes: [{ id, program, writes: 'geo' | 'aux' | 'state' | 'final', layers: [layer per output] (not 'final'),
+   * when(uniforms): false skips the pass }]. 'geo' and 'aux' hold what is computed once ('aux' passes may read 'geo'),
+   * 'state' is what one step leaves for the next (ping-ponged).
+   * Shader contract: the passes before the last have CHAIN_SCRATCH defined and `uniform vec2 uChainOrigin`, which
+   * maps their pixel to the target's (pixel + uChainOrigin); every pass reads with
+   * texelFetch(uGeoS / uAuxS / uStateS, ivec3(ivec2(gl_FragCoord.xy) - uStateOrigin, layer), 0).
+   */
+  class Chain {
+    constructor(glu, passes, { geoLayers = 1, stateLayers = 1, auxLayers = 0 } = {}) {
+      this.glu = glu;
+      this.passes = passes;
+      this.geoLayers = geoLayers;
+      this.auxLayers = auxLayers;
+      this.stateLayers = stateLayers;
+      this.geo = null;
+      this.aux = null;
+      this.state = [null, null];
+      this.w = 0;
+      this.h = 0;
+      this.disposed = false;
+    }
+    get programs() { return this.passes.map((p) => p.program); }
+    ensure(w, h) {
+      if (this.geo && w <= this.w && h <= this.h) return;
+      this.release();
+      this.w = Math.max(w, this.w);
+      this.h = Math.max(h, this.h);
+      const make = (layers) => this.glu.textureArray({ width: this.w, height: this.h, layers, format: 'rgba32f' });
+      this.geo = make(this.geoLayers);
+      this.aux = this.auxLayers ? make(this.auxLayers) : null;
+      this.state = [make(this.stateLayers), make(this.stateLayers)];
+    }
+    /** draw rect (x, y, w, h) of the target that bindFinal() binds; uniforms and local are set on every pass */
+    run({ bindFinal, x, y, w, h, uniforms, local = null }) {
+      const glu = this.glu, gl = glu.gl;
+      // an even origin and size: the scratch's pixel quads are the target's (texture derivatives)
+      const x0 = x - (x & 1), y0 = y - (y & 1);
+      const W = (x + w - x0 + 1) & ~1, H = (y + h - y0 + 1) & ~1;
+      this.ensure(W, H);
+      let read = -1;
+      for (const p of this.passes) {
+        if (p.when && !p.when(uniforms, local)) continue;
+        const prog = p.program;
+        const final = p.writes === 'final';
+        const into = p.writes === 'state' ? (read === 0 ? 1 : 0) : -1;
+        glu.resetState();
+        if (final) {
+          bindFinal();
+          gl.enable(gl.SCISSOR_TEST);
+          gl.scissor(x, y, w, h);
+        } else {
+          glu.framebufferLayers(p.writes === 'geo' ? this.geo : p.writes === 'aux' ? this.aux : this.state[into], p.layers);
+          gl.viewport(0, 0, W, H);
+        }
+        prog.use();
+        prog.set(uniforms);
+        if (local) prog.set(local);
+        prog.set({
+          uChainOrigin: [x0, y0],
+          uStateOrigin: final ? [x0, y0] : [0, 0],
+          uGeoS: p.writes === 'geo' ? null : this.geo,   // never the texture being drawn into
+          uAuxS: p.writes === 'aux' ? null : this.aux,
+          uStateS: read >= 0 ? this.state[read] : null,
+        });
+        glu.drawFullscreen();
+        if (final) gl.disable(gl.SCISSOR_TEST);
+        else if (into >= 0) read = into;
+      }
+    }
+    release() {
+      for (const t of [this.geo, this.aux, ...this.state]) if (t) t.dispose();
+      this.geo = null;
+      this.aux = null;
+      this.state = [null, null];
+    }
+    /** the scratch textures only: the programs are the GL layer's (shared, cached by source) */
+    dispose() { this.disposed = true; this.release(); }
+  }
+
+  // ---- every program of the app is declared here ------------------------------------------------------------------
+  // Renderers that have no staging of their own declare each program in one shared manager per GL layer; compile
+  // order, state and size are then visible in one place (report()).
+  function shared(glu) { return glu.passManager || (glu.passManager = new Manager(glu, [])); }
+  const screen = (glu, fs, opts = {}) => shared(glu).add({ ...opts, fs });
+  const program = (glu, vs, fs, opts = {}) => shared(glu).add({ ...opts, vs, fs });
+  const screenSchedule = (glu, fs, opts = {}) => shared(glu).add({ ...opts, fs, defer: true });
+  const schedule = (glu, vs, fs, opts = {}) => shared(glu).add({ ...opts, vs, fs, defer: true });
+  const ready = (glu, programs) => glu.compileAll(programs);
+  /** every declared program with its state, compile time and inlined size (WS.core.shaderCost) */
+  function report(glu) {
+    const SC = WS.core.shaderCost;
+    return [...glu.programs.values()].map((p) => ({ name: p.name, status: p.status, ms: p.compiledMs, tokens: SC ? SC.estimate(p.fsSource).tokens : null }))
+      .sort((a, b) => b.tokens - a.tokens);
+  }
+
+  WS.core.Passes = { terrestrialPlan, cosmosSkyPlan, ringworldPlan, Manager, Chain, screen, program, screenSchedule, schedule, ready, report };
 })();

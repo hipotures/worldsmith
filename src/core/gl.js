@@ -55,7 +55,9 @@ void main() {
       this.glu = glu;
       this.isTexture = true;
       this.cube = opts.target === 'cube';
-      this.target = this.cube ? gl.TEXTURE_CUBE_MAP : gl.TEXTURE_2D;
+      this.array = opts.target === 'array';        // a 2D array texture of `layers` layers (scratch state of a pass chain)
+      this.layers = this.array ? Math.max(1, opts.layers | 0) : 1;
+      this.target = this.cube ? gl.TEXTURE_CUBE_MAP : this.array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D;
       this.width = opts.size || opts.width;
       this.height = opts.size || opts.height;
       this.size = this.width;
@@ -70,7 +72,8 @@ void main() {
       this.handle = gl.createTexture();
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(this.target, this.handle);
-      gl.texStorage2D(this.target, this.levels, this.internalFormat, this.width, this.height);
+      if (this.array) gl.texStorage3D(this.target, this.levels, this.internalFormat, this.width, this.height, this.layers);
+      else gl.texStorage2D(this.target, this.levels, this.internalFormat, this.width, this.height);
       const is32 = /32f$/.test(this.format);
       const nearest = opts.filter === 'nearest' || (is32 && !glu.ext.floatLinear) || this.format === 'depth24';
       const mag = nearest ? gl.NEAREST : gl.LINEAR;
@@ -92,7 +95,7 @@ void main() {
     }
     bytes() {
       const f = this.glu.formats[this.format];
-      return Math.round(this.width * this.height * f[3] * (this.cube ? 6 : 1) * (this.mipmaps ? 4 / 3 : 1));
+      return Math.round(this.width * this.height * f[3] * (this.cube ? 6 : this.layers) * (this.mipmaps ? 4 / 3 : 1));
     }
     /** data: TypedArray matching format. For cubes pass face 0..5. */
     upload(data, { face = 0, level = 0, x = 0, y = 0, width, height } = {}) {
@@ -311,6 +314,10 @@ void main() {
       this.tasks = [];
       this.fence = null;
       this.budget = 4;
+      // how far, in ms, a batch may stretch the time between two pumps (the engine shortens it while the viewer steers).
+      // Not a fixed frame-rate test: where a frame alone takes longer than 1/60 s the pumps are never 24 ms apart, so
+      // such a test could only ever shrink the budget, and a bake then crawled at one tile a frame.
+      this.frameTarget = 100;
       this.issuedAt = 0;
       this.done = 0;
     }
@@ -333,10 +340,11 @@ void main() {
         gl.deleteSync(this.fence);
         this.fence = null;
         const dt = performance.now() - this.issuedAt;
-        if (dt < 24) this.budget = Math.min(this.budget * 1.5, 64);
-        else if (dt > 50) this.budget = Math.max(1, this.budget * 0.6);
+        // grow while pumps still come within the target (they arrive in whole refresh intervals, so allow a little over)
+        if (dt < this.frameTarget * 1.1) this.budget = Math.min(this.budget * 1.5, 64);
+        else if (dt > this.frameTarget * 1.3) this.budget = Math.max(1, this.budget * 0.7);
       }
-      if (!this.tasks.length) return false;
+      if (!this.tasks.length) { this.budget = Math.min(this.budget, 4); return false; }   // the next bake starts gently
       let cost = 0;
       while (this.tasks.length && (cost === 0 || cost + this.tasks[0].cost <= this.budget)) {
         const t = this.tasks.shift();
@@ -384,6 +392,12 @@ void main() {
       } catch { rendererName = ''; }
       this.rendererName = String(rendererName);
       this.software = /swiftshader|llvmpipe|softpipe|microsoft basic render|software rasterizer|subzero/i.test(this.rendererName);
+      // Direct3D's shader compiler (every browser on Windows) and software renderers take minutes over large programs: for
+      // them the bakes run as pass chains and the noise is written as a loop (NOISE_LOOP). Everywhere else the programs are
+      // the plain ones, so their output is unchanged to the bit. ?passes=split|single overrides.
+      let forced = null;
+      try { forced = new URLSearchParams(window.location.search).get('passes'); } catch { forced = null; }
+      this.slowCompiler = forced === 'split' || (forced !== 'single' && (/direct3d|d3d/i.test(this.rendererName) || this.software));
       this.formats = formatTable(gl);
       this.textureBytes = 0;
       this.programs = new Map();
@@ -408,7 +422,7 @@ void main() {
       });
     }
     source(body, defines) {
-      let defs = '';
+      let defs = this.slowCompiler ? '#define NOISE_LOOP 1\n' : '';
       for (const [k, v] of Object.entries(defines || {})) {
         if (v === false || v === undefined || v === null) continue;
         defs += `#define ${k} ${v === true ? 1 : v}\n`;
@@ -515,6 +529,24 @@ void main() {
     // ---- textures --------------------------------------------------------
     texture2D(opts) { return new Texture(this, { ...opts, target: '2d' }); }
     textureCube(opts) { return new Texture(this, { ...opts, target: 'cube' }); }
+    /** opts: { width, height, layers, format } (no mipmaps, nearest filtering: read with texelFetch) */
+    textureArray(opts) { return new Texture(this, { filter: 'nearest', ...opts, target: 'array', mipmaps: false }); }
+    /** framebuffer whose colour attachment i is layer layers[i] of the array texture `array` (cached) */
+    framebufferLayers(array, layers) {
+      const gl = this.gl;
+      const key = `L${this.texId(array)}|${layers.join(',')}`;
+      let e = this.fbos.get(key);
+      if (!e) {
+        const fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        layers.forEach((l, i) => gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, array.handle, 0, l));
+        gl.drawBuffers(layers.map((_, i) => gl.COLOR_ATTACHMENT0 + i));   // (no completeness query: it would wait for the GPU process)
+        e = { fbo, width: array.width, height: array.height, textures: [array], depth: null };
+        e.bind = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, array.width, array.height); return e; };
+        this.fbos.set(key, e);
+      }
+      return e.bind();
+    }
     samplerTarget(type) {
       const gl = this.gl;
       switch (type) {

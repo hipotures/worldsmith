@@ -275,7 +275,7 @@ void main() {
       const gl = this.gl;
       const W = Math.min(w, MAX_WIDTH), H = Math.max(2, Math.round((W * h) / w));
       if (!this.cv) { this.cv = document.createElement('canvas'); this.g = this.cv.getContext('2d'); }
-      if (!this.program) this.program = this.glu.screen(FS, { name: 'credits' });
+      if (!this.program) this.program = WS.core.Passes.screen(this.glu, FS, { name: 'credits' });
       if (this.cv.width !== W || this.cv.height !== H || !this.tex) {
         this.cv.width = W; this.cv.height = H;
         if (this.tex) gl.deleteTexture(this.tex);

@@ -1682,7 +1682,7 @@ void main() {
         const size = Math.min(1024, tex.deck.width);
         const cube = (format) => glu.textureCube({ size, format, mipmaps: true });
         const maps = { color: cube('srgb8a8'), height: cube('r16f'), glow: cube('rgba16f') };
-        const prog = glu.screen(MAP_FS, { name: 'shrouded-maps' });
+        const prog = WS.core.Passes.screen(glu, MAP_FS, { name: 'shrouded-maps' });
         glu.resetState();
         for (let face = 0; face < 6; face++) {
           glu.framebuffer([maps.color, maps.height, maps.glow], { face });

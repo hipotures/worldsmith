@@ -7,7 +7,7 @@
 //   WS.gen.sky.choose(spec)     the id of the vista a world gets when it has no choice of its own (a weighted draw from the sky seed, leaning on the world's type)
 //   WS.gen.sky.KINDS            the vistas: a recipe of intents each
 //
-// spec.sky.kind    'auto' (the default: the world's own choice) | 'classic' | 'cosmos' (the same as auto) | the id of a vista (see KINDS)
+// spec.sky.kind    'auto' (the default: the classic sky) | 'classic' | 'cosmos' (the cosmos sky, the world's own vista) | the id of a vista (see KINDS)
 // spec.sky.seed    the seed of the sky: it decides the vista, its composition (which side of the world its hero stands on) and every module's own draws
 // spec.sky.layers  development filter: a comma list of 'galaxy,nebula,stars,lens'; null or absent = all of them
 // spec.sky.cosmos  art direction: an object laid over the intent of the vista, module by module ({galaxy: {...}, nebula: {...}}); the Tune panel's sliders write here
@@ -17,8 +17,9 @@
   WS.gen = WS.gen || {};
 
   const LAYERS = ['galaxy', 'nebula', 'stars', 'lens'];
-  /** the pipeline a world with no choice of its own gets */
-  const DEFAULT_MODE = 'cosmos';
+  /** the pipeline a world with no choice of its own gets: the classic sky, which builds quickly on every device (the cosmos
+   *  sky's shaders are far larger and slow compilers, such as Direct3D's on Windows, can take minutes over them) */
+  const DEFAULT_MODE = 'classic';
   const DEFAULT_KIND = 'milky-way';
 
   // ------------------------------------------------------------------------------------------------------------------------------

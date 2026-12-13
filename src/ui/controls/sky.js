@@ -16,11 +16,12 @@
 
   /** only the cosmos pipeline has a galaxy, a nebula and a lens to shape */
   const cosmos = (spec) => WS.gen.sky.mode(spec) === 'cosmos';
-  /** the kinds of sky the select offers: the world's own choice, every vista, then the old sky */
+  /** the kinds of sky the select offers: the default (classic), the cosmos sky of the world's own choice, every vista, then classic by name */
   const kindOptions = () => [
-    ['auto', 'Automatic (from the world)'],
+    ['auto', 'Default (classic sky)'],
+    ['cosmos', 'Cosmos (the world\'s own vista)'],
     ...WS.gen.sky.KINDS.map((kind) => [kind.id, kind.label || kind.id]),
-    ['classic', 'Classic sky (the old one)'],
+    ['classic', 'Classic sky'],
   ];
 
   CT.register('*', () => [{
@@ -28,7 +29,7 @@
     controls: [
       {
         path: 'sky.kind', label: 'Kind of sky', type: 'select', options: kindOptions(), def: 'auto', cost: 'live', random: false,
-        hint: 'Choose how the sky of this world is made: let the world decide, pick a vista, or keep the classic sky.',
+        hint: 'Choose how the sky of this world is made: the classic sky (the default, quick to build everywhere), the cosmos sky with the world\'s own vista, or a vista of your choice. The cosmos sky takes much longer to build on some computers.',
       },
       {
         path: 'sky.cosmos.galaxy.brightness', label: 'Milky Way light', min: 0, max: 3, step: 0.05, def: 1, format: 'x', cost: 'live', random: false, when: cosmos,

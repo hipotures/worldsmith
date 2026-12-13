@@ -11,7 +11,7 @@ consistent, the budgets, the lab that renders it, and the rubric it is judged by
 
 | mode | what it is | when |
 |---|---|---|
-| `classic` | the sky of before: one bake shader (fbm band, six nebula layers, five far galaxies, three clusters) + five layers of hashed-cell stars per pixel | `spec.sky.kind` is `'classic'`, or (until the cosmos sky is the default) not set |
+| `classic` | the sky of before: one bake shader (fbm band, six nebula layers, five far galaxies, three clusters) + five layers of hashed-cell stars per pixel | `spec.sky.kind` is `'classic'` or `'auto'`, or not set: the default |
 | `cosmos` | the new sky: modules `galaxy`, `nebula`, `lens`, `stars` baked into one cube, plus a per-pixel star pass | `spec.sky.kind` is `'cosmos'` or the id of a vista (see section 9) |
 
 `src/gen/sky-kinds.js` (pure maths, tested in Node) decides: `WS.gen.sky.mode(spec)` and `WS.gen.sky.describe(spec)` →
@@ -238,8 +238,8 @@ A *vista* (`WS.gen.sky.KINDS`) is a recipe of intents; the 13 vistas are:
 | `singularity` | Black hole | A black hole with a glowing disc, bending the stars round it. | 3 |
 | `einstein` | Gravitational lens | A distant galaxy bends the light behind it into a ring. | 2 |
 
-A world gets one through `spec.sky.kind`: `auto` (or absent) calls `WS.gen.sky.choose(spec)`, a weighted draw from `spec.sky.seed` that leans on the world's `typeId` through `BIAS`; `classic` selects the old sky;
-`cosmos` is the same as `auto`; a vista id names that vista.  `spec.sky.cosmos` is laid over the intent of the vista module by module (`galaxy`, `nebula`, `stars`, `lens`), and `spec.sky.layers` filters the
+A world gets one through `spec.sky.kind`: `cosmos` calls `WS.gen.sky.choose(spec)`, a weighted draw from `spec.sky.seed` that leans on the world's `typeId` through `BIAS`; `classic` selects the old sky;
+`auto` (or absent) is the classic sky; a vista id names that vista.  `spec.sky.cosmos` is laid over the intent of the vista module by module (`galaxy`, `nebula`, `stars`, `lens`), and `spec.sky.layers` filters the
 modules for development.
 
 A hero nursery is one of two pictures, chosen by the seed: dark pillars against a lit cavity (`pillars`) or an irregular glowing cloud cut by dark lanes (`cloud`), so that worlds do not share one composition.  Shells (bubble, remnant) turn their lit side to where it can be seen, away from the world.  The black-hole recipe puts the Milky Way on the far side of the world from the hole: a hole in front of the band winds it into rings.
@@ -252,7 +252,8 @@ The kind of sky, the light of the Milky Way and the nebula, a wonder and the see
 
 ## 10. Status
 
-The cosmos sky is built and is the default for every world; `spec.sky.kind = 'classic'` keeps the old sky.  The four modules `galaxy`, `nebula`, `stars` and `lens` are assembled by `src/render/sky-cosmos.js`;
+The cosmos sky is built and is chosen by `spec.sky.kind = 'cosmos'` or a vista id. The classic sky is the default: the cosmos bake shaders are
+many times larger, and slow shader compilers (Direct3D's FXC behind ANGLE on Windows, software renderers) took minutes over them.  The four modules `galaxy`, `nebula`, `stars` and `lens` are assembled by `src/render/sky-cosmos.js`;
 `src/gen/sky-kinds.js` supplies the 13 vistas and the weighted choice.  `src/ui/controls/sky.js` exposes the group in Tune, and `src/main.js` reads the development URL parameters.
 
 Measured on an Apple M4 Max (ANGLE/Metal, Ultra: 1536 texels per face, 1080p):

@@ -2199,7 +2199,7 @@ void main() {
 
     compile() {
       const glu = this.glu;
-      const p = (vs, fs, name, defines) => glu.program(vs, fs, { name: 'crescent-' + name, defines });
+      const p = (vs, fs, name, defines) => WS.core.Passes.program(glu, vs, fs, { name: 'crescent-' + name, defines });
       this.programs = {
         struct: p(STRUCT_VS, STRUCT_FS, 'keel'),
         spire: p(SPIRE_VS, SPIRE_FS, 'spires'),
@@ -2208,8 +2208,8 @@ void main() {
         depth: p(DEPTH_VS, DEPTH_FS, 'shadow'),
         depthSpire: p(DEPTH_SPIRE_VS, DEPTH_FS, 'shadow-spires'),
         echo: p(ECHO_VS, ECHO_FS, 'echo'),
-        solid: glu.screen(PLANET_FS, { name: 'crescent-world-solid', defines: { PASS_SOLID: true } }),
-        phased: glu.screen(PLANET_FS, { name: 'crescent-world-phased' }),
+        solid: WS.core.Passes.screen(glu, PLANET_FS, { name: 'crescent-world-solid', defines: { PASS_SOLID: true } }),
+        phased: WS.core.Passes.screen(glu, PLANET_FS, { name: 'crescent-world-phased' }),
         shard: p(SHARD_VS, SHARD_FS, 'plates'),
         heart: p(HEART_VS, HEART_FS, 'heart'),
         ring: p(RING_VS, RING_FS, 'choir-rings'),
@@ -2218,9 +2218,9 @@ void main() {
         mote: p(MOTE_VS, MOTE_FS, 'motes'),
         sprite: p(SPRITE_VS, SPRITE_FS, 'glints'),
         moon: p(MOON_VS, MOON_FS, 'moonlet'),
-        composite: glu.screen(COMPOSITE_FS, { name: 'crescent-composite' }),
-        bakeSurface: glu.screen(BAKE_FS, { name: 'crescent-bake-surface', defines: { BAKE_SURFACE: true } }),
-        bakeMask: glu.screen(BAKE_FS, { name: 'crescent-bake-masks' }),
+        composite: WS.core.Passes.screen(glu, COMPOSITE_FS, { name: 'crescent-composite' }),
+        bakeSurface: WS.core.Passes.screen(glu, BAKE_FS, { name: 'crescent-bake-surface', defines: { BAKE_SURFACE: true } }),
+        bakeMask: WS.core.Passes.screen(glu, BAKE_FS, { name: 'crescent-bake-masks' }),
       };
       this.programList = Object.values(this.programs);
     }

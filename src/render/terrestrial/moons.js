@@ -286,7 +286,7 @@ void main() {
       });
       if (this.moons.length && !this.program) {
         const glu = this.ctx.glu;
-        this.program = glu.screenSchedule ? glu.screenSchedule(FS, { name: 'terra-moons', priority: 1 }) : glu.screen(FS, { name: 'terra-moons' });
+        this.program = glu.screenSchedule ? WS.core.Passes.screenSchedule(glu, FS, { name: 'terra-moons', priority: 1 }) : WS.core.Passes.screen(glu, FS, { name: 'terra-moons' });
       }
     }
     get count() { return this.moons.length; }

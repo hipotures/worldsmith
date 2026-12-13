@@ -250,8 +250,8 @@ void main() {
         this.lost = true;
         const active = this.glu.activeCompiles();
         const msg = active.length
-          ? `The graphics context was lost while compiling shader "${active[0].name}" (${(active[0].ms / 1000).toFixed(1)}s). Your browser or GPU driver likely timed out compiling a complex shader. Reload in Safe Mode (?safe=1) to use lighter shaders.`
-          : 'The graphics context was lost (either video memory ran out or a shader/GPU operation timed out). Reload in Safe Mode (?safe=1) or try a lower quality (?q=medium).';
+          ? `The graphics context was lost while compiling shader "${active[0].name}" (${(active[0].ms / 1000).toFixed(1)}s). Your browser or GPU driver likely timed out compiling it.`
+          : 'The graphics context was lost (either video memory ran out or a shader/GPU operation timed out). Try a lower quality (?q=medium).';
         const error = new Error(msg);
         error.contextLost = true;
         WS.reportError('context lost', error);
@@ -261,7 +261,7 @@ void main() {
       });
       this.camera = new WS.core.OrbitCamera(canvas);
       this.quality = { ...(Object.hasOwn(QUALITY, opts.quality) ? QUALITY[opts.quality] : QUALITY.high) };
-      this.settings = { exposure: 1, bloom: 1, tonemap: 'agx', renderScale: 1, animate: true, timeScale: 1, sunAzimuth: null, sunElevation: null, vignette: 1, grain: 0, flare: 1, dynamicResolution: true, fade: 1, hud: 'off', hudStyle: 'survey', keptWorlds: null, worldMemoryGB: 4.5, skyOnly: false, safeMode: !!opts.safeMode }; // fade: 0..1 multiplies the exposure (the cinematic director opens and closes a film with it)
+      this.settings = { exposure: 1, bloom: 1, tonemap: 'agx', renderScale: 1, animate: true, timeScale: 1, sunAzimuth: null, sunElevation: null, vignette: 1, grain: 0, flare: 1, dynamicResolution: true, fade: 1, hud: 'off', hudStyle: 'survey', keptWorlds: null, worldMemoryGB: 4.5, skyOnly: false }; // fade: 0..1 multiplies the exposure (the cinematic director opens and closes a film with it)
       const engine = this;
       this.ctx = {
         engine, glu: this.glu, gl: this.glu.gl, queue: this.queue,
@@ -294,17 +294,18 @@ void main() {
       this.motion = { active: false, mode: null, level: 0, scale: 1, size: null, budget: 0 }; // read-only state for tools
       this.motionFrame = null;   // {governor, at}: set when the previous tick drew a moving frame
       this.movedAt = 0;
+      this.drawnAt = -1e9;       // when the planet was last redrawn
       this.editedAt = -1e9;
       this.fastAt = -1e9;        // when the camera last moved fast
       this.view = null;          // camera state of the previous tick, to measure its speed
       this.fence = null;         // keeps at most one still (accumulation) frame in flight
       this.lastProgress = -1;
       this.fps = 60;
-      this.copyProgram = this.glu.screen(
+      this.copyProgram = WS.core.Passes.screen(this.glu, 
         'uniform sampler2D uTex; uniform float uAlpha; out vec4 o; void main(){ o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, uAlpha); }',
         { name: 'accumulate' },
       );
-      this.upscaleProgram = this.glu.screen(UPSCALE_FS, { name: 'upscale' });
+      this.upscaleProgram = WS.core.Passes.screen(this.glu, UPSCALE_FS, { name: 'upscale' });
     }
     on(ev, fn) { (this.listeners[ev] ||= []).push(fn); return () => { this.listeners[ev] = this.listeners[ev].filter((f) => f !== fn); }; }
     emit(ev, ...a) { for (const f of this.listeners[ev] || []) { try { f(...a); } catch (e) { WS.reportError('listener ' + ev, e); } } }
@@ -607,7 +608,9 @@ void main() {
       const previous = this.motionFrame;
       this.motionFrame = null;
       if (this.suspended && !this.manual) return;
-      if (previous) previous.governor.sample(now - previous.at, now, this.queue.pending() > 0);
+      // frames made slow by a bake's batches say nothing about resolution: an idle view keeps its sharpness through them
+      const baking = this.queue.pending() > 0;
+      if (previous && !(baking && previous.governor === this.governors.idle)) previous.governor.sample(now - previous.at, now, baking);
       const animating = this.animating();
       if (animating) this.time += dt * this.settings.timeScale;
       this.glu.pumpCompiles();
@@ -616,6 +619,12 @@ void main() {
         if (e.contextLost) window.__ws.fatal = String(e.message || e);
         this.emit('error', e, 'sky');
       }
+      // while the camera is dragged, gliding or directed, bake batches stay short enough for 30 fps; otherwise they may
+      // stretch frames to 10 fps, which finishes a heavy bake many times sooner
+      const { state, goal } = this.camera;
+      const steering = this.camera.pointers.size > 0 || this.camera.directed
+        || Math.abs(goal.yaw - state.yaw) + Math.abs(goal.pitch - state.pitch) + Math.abs(goal.distance - state.distance) + v3.len(v3.sub(goal.target, state.target)) > 1e-3;
+      this.queue.frameTarget = steering ? 33 : 100;
       this.queue.pump();
       if (window.__ws) {
         window.__ws.shaders = this.glu.compileStats();
@@ -644,6 +653,10 @@ void main() {
       const camMoved = this.camera.update(dt);
       const resized = this.ensureTargets();
       if (this.manual) return; // stepped: the time, the queue, the renderer and the camera have moved; the frame is drawn by renderOffline()
+      // While a bake runs and nobody steers or records, redraw ten times a second: frames drawn at the display rate queue
+      // up on the GPU ahead of the bake's batches, and on a slower GPU the bake then hardly gets a turn.
+      if (baking && !steering && !resized && !this.recording && now - this.drawnAt < 90) return;
+      this.drawnAt = now;
       const redraw = this.instance.needsRedraw === true || this.sky.needsRedraw === true;
       this.instance.needsRedraw = false;
       this.sky.needsRedraw = false;
@@ -851,7 +864,7 @@ void main() {
   // Fallback renderer used when a family file did not register (keeps the app usable while developing).
   WS.registerFamily('placeholder', {
     create(ctx, spec) {
-      const prog = ctx.glu.screen(`
+      const prog = WS.core.Passes.screen(ctx.glu, `
         #include "frame"
         #include "intersect"
         #include "noise"

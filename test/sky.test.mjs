@@ -77,9 +77,10 @@ test('the vistas: unique kebab-case ids, a label and a blurb, a positive weight,
   }
 });
 
-test('mode(): every sky is a cosmos sky unless it asks for the classic one', () => {
-  for (const s of [undefined, {}, { sky: {} }, { sky: { kind: 'auto' } }, { sky: { kind: 'nope' } }, { sky: { kind: 'cosmos' } }, ...IDS.map((id) => ({ sky: { kind: id } }))]) assert.equal(K.mode(s), 'cosmos');
-  assert.equal(K.mode({ sky: { kind: 'classic' } }), 'classic');
+test('mode(): the classic sky is the default; the cosmos sky is asked for by name or by a vista', () => {
+  for (const s of [undefined, {}, { sky: {} }, { sky: { kind: 'auto' } }, { sky: { kind: 'nope' } }, { sky: { kind: 'classic' } }]) assert.equal(K.mode(s), 'classic');
+  for (const s of [{ sky: { kind: 'cosmos' } }, ...IDS.map((id) => ({ sky: { kind: id } }))]) assert.equal(K.mode(s), 'cosmos');
+  assert.equal(K.DEFAULT_MODE, 'classic');
 });
 
 test('choose(): deterministic, follows the seed and the type of the world, and always names a real vista', () => {

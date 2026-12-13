@@ -87,7 +87,7 @@ const main = async () => {
   const S = (m, p) => cdp.send(m, p, sessionId);
   await S('Page.enable'); await S('Runtime.enable');
 
-  const url = pathToFileURL(path.join(ROOT, 'index.html')).href + '?shot=1&ui=0&safe=1&q=low&skyonly=1&skykind=classic';
+  const url = pathToFileURL(path.join(ROOT, 'index.html')).href + '?shot=1&ui=0&q=low&skyonly=1&skykind=classic';
   await S('Page.navigate', { url });
   for (let i = 0; i < 300; i++) {
     const r = await S('Runtime.evaluate', { expression: 'Boolean(window.__ws && (window.__ws.ready || window.__ws.fatal))', returnByValue: true });

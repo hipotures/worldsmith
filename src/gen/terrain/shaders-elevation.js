@@ -859,6 +859,13 @@ vec3 riverWarp(vec3 p, uint seed) {
   // uFaceSize texels whose pixel (0,0) is virtual texel uTileOrigin, and the per-resolution inputs are 2D windows of
   // the same face. Without TILED every macro expands to the code of the whole-cube bake.
   G['terra-tile'] = `
+#ifdef CHAIN_SCRATCH
+// a pass of a chain (WS.core.Passes.Chain) that draws into the chain's scratch tile: its pixel (0,0) is target pixel uChainOrigin
+uniform vec2 uChainOrigin;
+#define CHAIN_FRAG (gl_FragCoord.xy + uChainOrigin)
+#else
+#define CHAIN_FRAG gl_FragCoord.xy
+#endif
 #ifdef TILED
 uniform vec2 uTileOrigin;
 uniform float uLookSize;   // face size whose texel sets effect radii (curvature, relief rings, sky visibility)
@@ -876,12 +883,12 @@ vec2 bakeWindow(vec4 win, int face, vec3 d) {
   vec2 st = uv / max(m, 1e-6) * 0.5 + 0.5;
   return (st * win.w - win.xy) / win.z;
 }
-#define BAKE_PIXEL (gl_FragCoord.xy + uTileOrigin)
+#define BAKE_PIXEL (CHAIN_FRAG + uTileOrigin)
 #define BAKE_LOOK uLookSize
 #define BAKE_SAMPLER sampler2D
 #define BAKE_LOD(tex, win, dir, lod) textureLod(tex, bakeWindow(win, uFace, dir), lod)
 #else
-#define BAKE_PIXEL gl_FragCoord.xy
+#define BAKE_PIXEL CHAIN_FRAG
 #define BAKE_LOOK uFaceSize
 #define BAKE_SAMPLER samplerCube
 #define BAKE_LOD(tex, win, dir, lod) textureLod(tex, dir, lod)
@@ -2038,6 +2045,228 @@ vec4 saturate4(vec4 x) { return clamp(x, 0.0, 1.0); }
   };
 
   const ELEV_SALT_ONLY = ELEV_DUNES.slice(ELEV_DUNES.indexOf('void saltFlats'));
+
+  // ------------------------------------------------------------------------------------ the elevation as a pass chain
+  // One program with every feature is far too large for slow shader compilers (Direct3D's FXC, which Windows browsers
+  // use, took minutes over it). The same code runs as a chain of passes per tile (WS.core.Passes.Chain):
+  //   geo-a, geo-b  the context of the point (Geo), computed once, into a float32 array texture (geo-b: final stage only)
+  //   step 1..n     the statements of the old main() in their order, as many per pass as the compile budget allows;
+  //                 each reads the terrain state the step before left (float32: the values cross unchanged)
+  //   the last step writes the six maps exactly as before.
+  const GEO_LAYERS = 9, STATE_LAYERS = 6;
+  const CHAIN_IO = `
+uniform sampler2DArray uGeoS, uStateS;
+uniform ivec2 uStateOrigin;
+vec4 chainGeo(int l) { return texelFetch(uGeoS, ivec3(ivec2(gl_FragCoord.xy) - uStateOrigin, l), 0); }
+vec4 chainState(int l) { return texelFetch(uStateS, ivec3(ivec2(gl_FragCoord.xy) - uStateOrigin, l), 0); }
+`;
+  const PLATE_WARP = `
+#ifdef HAS_TEC_TEXTURE
+uniform float uPlateWarp;
+#endif
+`;
+  // geo-a: the warped direction, the plate fields, the latitude climate and the wind (the head of the old main)
+  const GEO_A = `
+void main() {
+  vec3 p = cubeDir(uFace, BAKE_PIXEL / uFaceSize);
+  Geo g;
+  g.p = p; g.lat = p.y; g.footprint = uFootprint; g.stage = uStage;
+  g.q = normalize(p + uWarp * (0.2 * twarp(p, 1.8, 3, uSeed + 11u) + 0.07 * twarp(p, 5.5, 3, uSeed + 12u) + 0.022 * twarp(p, 17.0, 3, uSeed + 13u)));
+  g.crust = 0.2; g.convergent = 10.0; g.convSide = 0.0; g.convRate = 0.0; g.collision = 0.0; g.divergent = 10.0; g.divRate = 0.0;
+  g.transformD = 10.0; g.plate = 0.0; g.orogen = 10.0; g.seaAge = 0.6;
+#ifdef HAS_TEC_TEXTURE
+  {
+    vec3 meander = 0.075 * twarp(p, 2.6, 4, uSeed + 14u) + 0.028 * twarp(p, 9.0, 4, uSeed + 15u) + 0.008 * twarp(p, 31.0, 3, uSeed + 16u);
+    vec3 tw = normalize(p + uWarp * uPlateWarp * meander);
+    vec4 a = cubeBicubic(uTec0, tw, uTecSize), b = cubeBicubic(uTec1, tw, uTecSize), c = cubeBicubic(uTec2, tw, uTecSize);
+    g.crust = a.x; g.convergent = a.y; g.convSide = a.z; g.convRate = a.w;
+    g.divergent = b.x; g.divRate = b.y; g.transformD = b.z; g.collision = b.w;
+    g.orogen = c.x; g.plate = c.y; g.seaAge = saturate(c.z + 0.25 * tfbm(p, 8.0, 4, 0.55, uSeed + 17u));
+    if (uPlateWarp != 1.0) {   // continents and ancient belts do not move with the plate borders
+      vec3 tc = normalize(p + uWarp * meander);
+      g.crust = cubeBicubic(uTec0, tc, uTecSize).x; g.orogen = cubeBicubic(uTec2, tc, uTecSize).x;
+    }
+  }
+#endif
+  // climate: latitude estimate in stage 0, simulated fields in stage 1
+  vec3 east, north; tangentFrame(p, east, north);
+  float latw = uTidal > 0.5 ? 1.0 - smoothstep(-0.35, 1.0, dot(p, uSubstellar)) : pow(abs(p.y), 2.2);
+  g.temperature = mix(uClimate.x, uClimate.y, latw);
+  {
+    float a = abs(asin(clamp(p.y, -1.0, 1.0)));
+    float u = a < 0.52 ? -1.0 : (a < 1.05 ? 1.0 : -0.7);
+    u = mix(mix(-1.0, 1.0, smoothstep(0.42, 0.62, a)), -0.7, smoothstep(0.95, 1.15, a));
+    g.wind = normalize(east * u + north * mix(-0.45, 0.3, smoothstep(0.42, 0.62, a)) * clamp(p.y * 6.0, -1.0, 1.0));
+    if (uTidal > 0.5) g.wind = normalize(uSubstellar - p * dot(p, uSubstellar) + east * 0.2 + 1e-4);
+  }
+  oHeight = vec4(g.q, g.crust);
+  oA = vec4(g.convergent, g.convSide, g.convRate, g.collision);
+  oB = vec4(g.divergent, g.divRate, g.transformD, g.plate);
+  oC = vec4(g.orogen, g.seaAge, g.temperature, 0.0);
+  oD = vec4(g.wind, 0.0);
+}
+`;
+  // geo-b (final stage): the hydrology, the coarse elevation and the river raster at the point
+  const GEO_B = `
+void main() {
+  vec3 p = cubeDir(uFace, BAKE_PIXEL / uFaceSize);
+  vec3 pc = normalize(p + 0.0045 * twarp(p, 70.0, 3, uSeed + 18u));
+  vec4 ha = cubeBicubic(uHydroA, p, uHydroSize);
+  vec4 hb = texture(uHydroB, pc);
+  float delta = ha.x;
+  vec2 lake = cubeBicubic(uHydroA, normalize(p + 0.0075 * twarp(p, 75.0, 3, uSeed + 20u) * 2.0 + 0.0025 * twarp(p, 240.0, 2, uSeed + 23u)), uHydroSize).yz;
+  vec4 bs = cubeBicubic(uBaseSurf, p, uHydroSize);
+  vec3 slope = bs.yzw - p * dot(bs.yzw, p);
+  vec4 river = BAKE_LOD(uRiver, uRiverWin, riverWarp(p, uSeed), 0.0);
+  oHeight = hb;
+  oA = river;
+  oB = vec4(bs.x, slope);
+  oC = vec4(delta, lake, 0.0);
+}
+`;
+  const STEP_LOAD = `
+  vec3 p = cubeDir(uFace, BAKE_PIXEL / uFaceSize);
+  Geo g;
+  g.p = p; g.lat = p.y; g.footprint = uFootprint; g.stage = uStage;
+  vec4 G0 = chainGeo(0), G1 = chainGeo(1), G2 = chainGeo(2), G3 = chainGeo(3), G4 = chainGeo(4);
+  g.q = G0.xyz; g.crust = G0.w;
+  g.convergent = G1.x; g.convSide = G1.y; g.convRate = G1.z; g.collision = G1.w;
+  g.divergent = G2.x; g.divRate = G2.y; g.transformD = G2.z; g.plate = G2.w;
+  g.orogen = G3.x; g.seaAge = G3.y; g.temperature = G3.z;
+  g.wind = G4.xyz;
+  g.moisture = 0.5; g.flow = 0.0; g.playa = 0.0; g.river = vec4(0.0); g.hBase = 0.0; g.slope = vec3(0.0); g.seaLevel = 0.0;
+  vec2 lake = vec2(0.0);
+  float delta = 0.0;
+  if (uStage == 1) {
+    g.seaLevel = uSeaLevel;
+    vec4 G5 = chainGeo(5), G6 = chainGeo(6), G7 = chainGeo(7), G8 = chainGeo(8);
+    g.temperature = G5.x; g.moisture = G5.y; g.flow = G5.z; g.playa = G5.w;
+    g.river = G6;
+    g.hBase = G7.x; g.slope = G7.yzw;
+    delta = G8.x; lake = G8.yz;
+  }
+  Terrain t;
+  float cd;
+`;
+  const STATE_INIT = `
+  t.h = 0.0; t.mountain = 0.0; t.volcanic = 0.0; t.ejecta = 0.0; t.plains = 0.0; t.sand = 0.0; t.dune = 0.5; t.strata = 0.0;
+  t.ice = 0.0; t.heat = 0.0; t.water = 0.0; t.depth = 0.0; t.salt = 0.0; t.reef = 0.0; t.lineae = 0.0; t.ridge = 0.5; t.canyon = 0.0;
+  t.custom = vec4(0.0);
+`;
+  const STATE_READ = `
+  {
+    vec4 S0 = chainState(0), S1 = chainState(1), S2 = chainState(2), S3 = chainState(3), S4 = chainState(4);
+    t.h = S0.x; cd = S0.y; g.crust = cd;
+    t.mountain = S1.x; t.volcanic = S1.y; t.ejecta = S1.z; t.plains = S1.w;
+    t.sand = S2.x; t.dune = S2.y; t.strata = S2.z; t.ice = S2.w;
+    t.heat = S3.x; t.water = S3.y; t.depth = S3.z; t.salt = S3.w;
+    t.reef = S4.x; t.lineae = S4.y; t.ridge = S4.z; t.canyon = S4.w;
+    t.custom = chainState(5);
+  }
+`;
+  const STATE_WRITE = `
+  oHeight = vec4(t.h, cd, 0.0, 0.0);
+  oA = vec4(t.mountain, t.volcanic, t.ejecta, t.plains);
+  oB = vec4(t.sand, t.dune, t.strata, t.ice);
+  oC = vec4(t.heat, t.water, t.depth, t.salt);
+  oD = vec4(t.reef, t.lineae, t.ridge, t.canyon);
+  oE = t.custom;
+`;
+  const FINAL_WRITE = `
+  oHeight = vec4(t.h, 0.0, 0.0, 1.0);
+  oA = saturate4(vec4(t.mountain, t.volcanic, t.ejecta, t.plains));
+  oB = saturate4(vec4(t.sand, t.dune, t.strata, t.ice));
+  oC = saturate4(vec4(t.heat, t.water, t.depth, t.salt));
+  oD = saturate4(vec4(t.reef, t.lineae, t.ridge, t.canyon));
+  oE = saturate4(t.custom);
+`;
+  /** the statements of the old main(), in order; `final`: only in the final stage (uStage 1) */
+  function elevationOps(m) {
+    const ops = [{ id: 'base', code: `${m.HAS_CONTINENTS ? 'baseContinents(g, t, cd);' : 'baseRocky(g, t, cd);'}\n  g.crust = cd;` }];
+    if (m.HAS_TECTONICS) ops.push({ id: 'tectonics', code: 'tectonics(g, t, cd);' });
+    if (m.HAS_VOLCANOES) ops.push({ id: 'volcanoes', code: 'volcanoes(g, t);' });
+    if (m.HAS_MESAS) ops.push({ id: 'mesas', code: 'mesas(g, t);' });
+    if (m.HAS_CRATERS) ops.push({ id: 'craters', code: `{
+    float rel = 0.0, ej = 0.0;
+    listCraters(g, 0, rel, ej);
+    t.h += rel;
+    mareFill(g, t);
+    float rel2 = 0.0;
+    cellCraters(g, 1.0 - 0.86 * t.plains, rel2, ej);
+    listCraters(g, 1, rel2, ej);
+    t.h += rel2;
+    t.ejecta = saturate(ej);
+    t.mountain = max(t.mountain, saturate(abs(rel2) * 2.0));
+  }` });
+    if (m.HAS_RIFTS) ops.push({ id: 'rifts', code: 'rifts(g, t);' });
+    if (m.HAS_ICESHELL) ops.push({ id: 'iceshell', code: 'iceShell(g, t);' });
+    if (m.HAS_CONVECTION) ops.push({ id: 'convection', code: 'convection(g, t);' });
+    if (m.HAS_LAVA) ops.push({ id: 'lava', code: 'lavaCrust(g, t);' });
+    ops.push({ id: 'polar', code: 'if (uCont.w != 0.0) t.h -= uCont.w * smoothstep(0.5, 0.92, abs(p.y) + 0.12 * tfbm(g.q, 4.0, 4, 0.55, uSeed + 19u));' });
+    ops.push({ id: 'gullies', final: true, code: `t.h += delta - uSeaLevel;
+    if (uMesa.w > 0.0) t.strata = max(t.strata, uMesa.w * smoothstep(1.0, 5.0, length(g.slope)) * smoothstep(0.004, 0.03, t.h));
+    gullyErosion(g, t);` });
+    ops.push({ id: 'glaciers', final: true, code: 'glaciers(g, t);' });
+    if (m.HAS_DUNES) ops.push({ id: 'dunes', final: true, code: 'dunes(g, t);' });
+    ops.push({ id: 'salt', final: true, code: 'saltFlats(g, t);' });
+    ops.push({ id: 'atolls', final: true, code: 'atolls(g, t);' });
+    ops.push({ id: 'lakes', final: true, code: 'lakes(g, t, lake, p);' });
+    if (m.HAS_RIVERS) ops.push({ id: 'rivers', final: true, code: 'rivers(g, t);' });
+    ops.push({ id: 'features', code: 'featuresElevation(t, g);' });
+    if (m.HAS_LAVA) ops.push({ id: 'lavasea', final: true, code: 'if (uLava.z > 0.5 && t.h < 0.0) lavaSea(g, t, -t.h);' });
+    ops.push({ id: 'seaice', final: true, code: 'seaIce(g, t);' });
+    // never leave stray sub-sea-level pits on dry ground without an ocean: keep them (basins) but clamp extremes
+    ops.push({ id: 'clamp', final: true, code: 't.h = clamp(t.h, -1.9, 1.9);' });
+    return ops;
+  }
+  const opCode = (op) => (op.final ? `  if (uStage == 1) {\n    ${op.code}\n  }\n` : `  ${op.code}\n`);
+  const stepMain = (ops, first, last) => 'void main() {\n' + STEP_LOAD + (first ? STATE_INIT : STATE_READ) + ops.map(opCode).join('') + (last ? FINAL_WRITE : STATE_WRITE) + '}\n';
+  const chainCache = new Map();
+
+  /**
+   * The elevation bake as a chain of passes (see above), each under the compile budget of WS.core.shaderCost.
+   * Returns { passes: [{ id, name, fs, defines, writes, layers, finalStage }], geoLayers, stateLayers }; the program
+   * sources depend on the modules and the feature code only, so the plan is cached.
+   */
+  T.elevationChain = function (modules, featureCode, defines = {}) {
+    const key = JSON.stringify([modules, defines]) + '\u0000' + featureCode;
+    if (chainCache.has(key)) return chainCache.get(key);
+    const SC = WS.core.shaderCost;
+    const body = T.elevationSource(modules, featureCode).replace(ELEV_MAIN, '') + CHAIN_IO + PLATE_WARP;
+    const scratch = { ...modules, ...defines, CHAIN_SCRATCH: true };
+    const last = { ...modules, ...defines };
+    const ops = elevationOps(modules);
+    // the size of every statement once inlined, from one analysis: each becomes a function of the context it uses
+    const probe = body + ops.map((op, i) => `void chainOp${i}(Geo g, Terrain t, float cd, vec2 lake, float delta, vec3 p) {\n${opCode(op)}}\n`).join('') + stepMain([], false, false);
+    const est = SC.estimate(SC.sourceOf(probe, scratch));
+    const overhead = est.tokens;       // load, store and the helpers every step has
+    const budget = Math.round(SC.BUDGET.max * 0.7);
+    const steps = [];
+    let cur = [], size = overhead;
+    ops.forEach((op, i) => {
+      const c = est.inlined(`chainOp${i}`);
+      if (cur.length && size + c > budget) { steps.push(cur); cur = []; size = overhead; }
+      cur.push(op);
+      size += c;
+    });
+    if (cur.length) steps.push(cur);
+    const tag = defines.TILED ? '-tiled' : '';
+    const passes = [
+      { id: 'elev-geo-a', name: 'terra-elevation-geo' + tag, fs: body + GEO_A, defines: scratch, writes: 'geo', layers: [0, 1, 2, 3, 4] },
+      { id: 'elev-geo-b', name: 'terra-elevation-hydro' + tag, fs: body + GEO_B, defines: scratch, writes: 'geo', layers: [5, 6, 7, 8], when: (u) => u.uStage === 1 },
+      ...steps.map((s, k) => {
+        const isLast = k === steps.length - 1;
+        return {
+          id: `elev-step-${k}`, name: `terra-elevation-${s.map((o) => o.id).join('-')}${tag}`,
+          fs: body + stepMain(s, k === 0, isLast), defines: isLast ? last : scratch,
+          writes: isLast ? 'final' : 'state', layers: isLast ? null : [0, 1, 2, 3, 4, 5],
+        };
+      }),
+    ];
+    const plan = { passes, geoLayers: GEO_LAYERS, stateLayers: STATE_LAYERS };
+    chainCache.set(key, plan);
+    return plan;
+  };
 
   /** Uniform values of the elevation program (textures are added by the baker). */
   T.elevationUniforms = function (spec, layout) {

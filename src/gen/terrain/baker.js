@@ -335,15 +335,19 @@ void main() {
           this.queue.push(() => {
             if (this.disposed) return;
             try {
-              glu.resetState();
-              this.fbo(targets, face);
-              gl.enable(gl.SCISSOR_TEST);
-              gl.scissor(x, y, step, step);
-              program.use();
-              program.set(uniforms);
-              program.set({ uFace: face, uFaceSize: size });
-              glu.drawFullscreen();
-              gl.disable(gl.SCISSOR_TEST);
+              if (program instanceof WS.core.Passes.Chain) {
+                program.run({ bindFinal: () => this.fbo(targets, face), x, y, w: step, h: step, uniforms, local: { uFace: face, uFaceSize: size } });
+              } else {
+                glu.resetState();
+                this.fbo(targets, face);
+                gl.enable(gl.SCISSOR_TEST);
+                gl.scissor(x, y, step, step);
+                program.use();
+                program.set(uniforms);
+                program.set({ uFace: face, uFaceSize: size });
+                glu.drawFullscreen();
+                gl.disable(gl.SCISSOR_TEST);
+              }
               this.step(weight / tiles);
             } catch (e) { reject(e); }
           }, { cost: Math.max(0.02, (cost * step * step) / (512 * 512)), owner: this.owner });
@@ -388,23 +392,55 @@ void main() {
       return out;
     }
 
-    /** the bake programs; `defines` (e.g. {TILED: true}) are added to every one */
-    createPrograms(features, modules, defines = {}, ao = this.bakeAO) {
+    /**
+     * The bake programs, compiled through a passes manager (WS.core.Passes): the elevation is a chain of passes, each
+     * small enough for slow shader compilers. `defines` (e.g. {TILED: true}) are added to every program, `extra` are
+     * more pass definitions compiled alongside. Returns { manager, finish }: finish() gives the programs once
+     * manager.whenReady() has resolved.
+     */
+    createPrograms(features, modules, defines = {}, ao = this.bakeAO, extra = []) {
       const glu = this.glu, spec = this.spec, tag = defines.TILED ? '-tiled' : '';
-      const programs = {
-        elevation: glu.screen(T.elevationSource(modules, T.composeFeatures(features, 'elevation')), { defines: { ...modules, ...defines }, name: 'terra-elevation' + tag }),
-        base: glu.screen(BASE_FS, { defines, name: 'terra-base' + tag }),
-        normal: glu.screen(NORMAL_FS, { defines: { BAKE_AO: ao, ...defines }, name: 'terra-normal' + tag }),
-        segments: glu.program(SEG_VS, SEG_FS, { defines, name: 'terra-segments' + tag }),
-        resample: glu.screen(RESAMPLE_FS, { defines, name: 'terra-resample' + tag }),
+      // slow compilers get the pass chains; the others the single programs, as they always were
+      const split = !!glu.slowCompiler;
+      const single = (fs, defs) => ({ passes: null, fs, defines: defs });
+      const surfaceSrc = T.surfaceSource(spec, T.composeFeatures(features, 'surface'));
+      const cloudSrc = T.cloudSource(spec, T.composeFeatures(features, 'clouds'));
+      const elevationFeatures = T.composeFeatures(features, 'elevation');
+      const elevation = split ? T.elevationChain(modules, elevationFeatures, defines)
+        : single(T.elevationSource(modules, elevationFeatures), { ...modules, ...defines });
+      const surface = split ? T.surfaceChain(spec, T.composeFeatures(features, 'surface'), defines)
+        : single(surfaceSrc.source, { ...surfaceSrc.defines, ...defines });
+      const clouds = split ? T.cloudChain(spec, T.composeFeatures(features, 'clouds'), defines)
+        : single(cloudSrc.source, { ...cloudSrc.defines, ...defines });
+      this.geology = !!surfaceSrc.defines.S_GEOLOGY;
+      const fixed = (id, fs, defs, name, vs) => ({ id, priority: 0, program: () => ({ vs, fs, defines: defs, name: name + tag }) });
+      const defs = [
+        ...[['elevation', elevation], ['surface', surface], ['clouds', clouds]].flatMap(([id, plan]) => (plan.passes
+          ? plan.passes.map((p) => ({ id: p.id, priority: 0, program: () => ({ fs: p.fs, defines: p.defines, name: p.name }) }))
+          : [fixed(id, plan.fs, plan.defines, 'terra-' + id)])),
+        fixed('base', BASE_FS, defines, 'terra-base'),
+        fixed('normal', NORMAL_FS, { BAKE_AO: ao, ...defines }, 'terra-normal'),
+        fixed('segments', SEG_FS, defines, 'terra-segments', SEG_VS),
+        fixed('resample', RESAMPLE_FS, defines, 'terra-resample'),
+        ...(this.geology ? [fixed('down', DOWN_FS, defines, 'terra-down')] : []),
+        ...extra,
+      ];
+      const manager = new WS.core.Passes.Manager(glu, defs);
+      manager.sync({});   // the compiles start now, alongside the CPU layout
+      const finish = () => {
+        const prog = (id) => manager.programOf(id);
+        const chainOf = (id, plan) => (plan.passes
+          ? this.own(new WS.core.Passes.Chain(glu, plan.passes.map((p) => ({ ...p, program: prog(p.id) })), plan))
+          : prog(id));
+        const programs = {
+          elevation: chainOf('elevation', elevation), surface: chainOf('surface', surface), clouds: chainOf('clouds', clouds),
+          base: prog('base'), normal: prog('normal'), segments: prog('segments'), resample: prog('resample'),
+        };
+        if (this.geology) programs.down = prog('down');
+        for (const d of extra) programs[d.id] = prog(d.id);
+        return programs;
       };
-      const surface = T.surfaceSource(spec, T.composeFeatures(features, 'surface'));
-      programs.surface = glu.screen(surface.source, { defines: { ...surface.defines, ...defines }, name: 'terra-surface' + tag });
-      this.geology = !!surface.defines.S_GEOLOGY;
-      if (this.geology) programs.down = glu.screen(DOWN_FS, { defines, name: 'terra-down' + tag });
-      const clouds = T.cloudSource(spec, T.composeFeatures(features, 'clouds'));
-      programs.clouds = glu.screen(clouds.source, { defines: { ...clouds.defines, ...defines }, name: 'terra-clouds' + tag });
-      return programs;
+      return { manager, finish };
     }
 
     /** programs, CPU layout and the static data textures shared by every stage; `extra` programs compile alongside */
@@ -412,15 +448,17 @@ void main() {
       const spec = this.spec, glu = this.glu;
       const features = T.resolveFeatures(spec);
       const modules = T.elevationModules(spec);
-      this.programs = this.createPrograms(features, modules);
-      const more = extra ? extra(features, modules) : null;
+      const set = this.createPrograms(features, modules);
+      const extraSet = extra ? extra(features, modules) : null;   // { manager, finish } as well
       await new Promise((r) => setTimeout(r, 0));
       this.check();
       const layout = T.buildLayout(spec);      // CPU work overlaps the parallel shader compilation
       this.layout = layout;                    // renderers reuse it (storm placement: T.cloudStorms(spec, layout))
       this.mark('layout');
-      await glu.compileAll(Object.values(this.programs).concat(more ? Object.values(more) : []));
+      await Promise.all([set.manager.whenReady(), extraSet ? extraSet.manager.whenReady() : null]);
       this.check();
+      this.programs = set.finish();
+      const more = extraSet ? extraSet.finish() : null;
       this.mark('compile');
 
       // static data textures

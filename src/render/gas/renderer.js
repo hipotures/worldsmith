@@ -831,7 +831,7 @@ void main() {
     buildProgram() {
       const d = this.defines();
       this.defineKey = JSON.stringify(d);
-      this.program = this.glu.screen(FS, { name: 'gas-render', defines: d });
+      this.program = WS.core.Passes.screen(this.glu, FS, { name: 'gas-render', defines: d });
       this.programReady = false;
     }
 
@@ -1157,7 +1157,7 @@ void main() {
       const glu = this.glu, gl = glu.gl, S = SYS();
       if (!this.points) {
         this.points = {
-          prog: glu.program(PT_VS, PT_FS, { name: 'gas-points' }),
+          prog: WS.core.Passes.program(glu, PT_VS, PT_FS, { name: 'gas-points' }),
           tex: glu.texture2D({ width: MAX_POINTS, height: 2, format: 'rgba32f', filter: 'nearest', data: new Float32Array(MAX_POINTS * 8) }),
           data: new Float32Array(MAX_POINTS * 8),
         };
@@ -1267,7 +1267,7 @@ void main() {
       this.heightTex?.dispose();
       const glu = this.glu, gl = glu.gl;
       const tex = glu.textureCube({ size: src.width, format: 'r16f', mipmaps: true });
-      const prog = glu.screen(`
+      const prog = WS.core.Passes.screen(glu, `
         #include "cube"
         uniform samplerCube uSrc; uniform int uFace; uniform float uFaceSize; out vec4 o;
         void main() { o = vec4(textureLod(uSrc, cubeDir(uFace, gl_FragCoord.xy / uFaceSize), 0.0).a, 0.0, 0.0, 1.0); }`, { name: 'gas-height' });

@@ -530,9 +530,9 @@ void main() {
       const glu = this.ctx.glu;
       if (mode === 'cosmos') {
         const C = WS.render.skyCosmos;
-        p = { bake: glu.screen(C.bakeSource(), { name: 'sky-bake-cosmos', defines: { SKY_BAKE: 1 } }), pixel: glu.screen(SKY_FS, { name: 'sky-cosmos', defines: { COSMOS: 1, HAS_LENS: 1 } }) };
+        p = { bake: WS.core.Passes.screen(glu, C.bakeSource(), { name: 'sky-bake-cosmos', defines: { SKY_BAKE: 1 } }), pixel: WS.core.Passes.screen(glu, SKY_FS, { name: 'sky-cosmos', defines: { COSMOS: 1, HAS_LENS: 1 } }) };
       } else {
-        p = { bake: glu.screenSchedule(BAKE_FS, { name: 'sky-bake', priority: 1, heavy: true }), pixel: glu.screenSchedule(SKY_FS, { name: 'sky', priority: 1 }) };
+        p = { bake: WS.core.Passes.screenSchedule(glu, BAKE_FS, { name: 'sky-bake', priority: 1, heavy: true }), pixel: WS.core.Passes.screenSchedule(glu, SKY_FS, { name: 'sky', priority: 1 }) };
       }
       return (this.programs[mode] = p);
     }
@@ -542,7 +542,7 @@ void main() {
       if (p) return p;
       const glu = this.ctx.glu;
       const src = WS.render.skyCosmos.passSource(pass);
-      p = glu.screenSchedule(src, { name: pass.name, defines: pass.hasLens ? { SKY_BAKE: 1 } : undefined, priority: 1, heavy: true });
+      p = WS.core.Passes.screenSchedule(glu, src, { name: pass.name, defines: pass.hasLens ? { SKY_BAKE: 1 } : undefined, priority: 1, heavy: true });
       this.passProgs.set(pass.name, p);
       return p;
     }
@@ -553,7 +553,7 @@ void main() {
       let p = this.cosmosPixels.get(key);
       if (p) return p;
       const defines = hasLens ? { COSMOS: 1, HAS_LENS: 1 } : { COSMOS: 1 };
-      p = this.ctx.glu.screenSchedule(SKY_FS, { name: hasLens ? 'sky-cosmos-lens' : 'sky-cosmos', defines, priority: 1, heavy: true });
+      p = WS.core.Passes.screenSchedule(this.ctx.glu, SKY_FS, { name: hasLens ? 'sky-cosmos-lens' : 'sky-cosmos', defines, priority: 1, heavy: true });
       this.cosmosPixels.set(key, p);
       return p;
     }
@@ -622,11 +622,10 @@ void main() {
     /** pre-warm sky programs for a spec without blocking */
     prepare(spec) {
       if (!spec) return;
-      const safe = !!this.ctx.settings?.safeMode;
-      const mode = (this.noCosmos || safe) ? 'classic' : (WS.render.skyCosmos && WS.gen.sky?.mode ? WS.gen.sky.mode(spec) : 'classic');
+      const mode = this.noCosmos ? 'classic' : (WS.render.skyCosmos && WS.gen.sky?.mode ? WS.gen.sky.mode(spec) : 'classic');
       if (mode === 'cosmos') {
         const layout = WS.render.skyCosmos.layout(spec, this.ctx);
-        const plan = WS.core.Passes.cosmosSkyPlan(layout, { safeMode: false });
+        const plan = WS.core.Passes.cosmosSkyPlan(layout);
         for (const pass of plan.passes) this.passProgram(pass);
         this.pixelProgram('cosmos', plan.hasLens);
       } else {
@@ -639,10 +638,9 @@ void main() {
       this.spec = spec;
       const fixed = this.ctx.engine?.sizeOverride;
       const size = Math.min(fixed && fixed.height <= 360 ? PREVIEW_SIZE : CUBE_SIZE[this.ctx.quality.id] || 1024, this.ctx.glu.maxCubeSize);
-      const safe = !!this.ctx.settings?.safeMode;
-      let mode = (this.noCosmos || safe) ? 'classic' : (WS.render.skyCosmos && WS.gen.sky?.mode ? WS.gen.sky.mode(spec) : 'classic');
+      let mode = this.noCosmos ? 'classic' : (WS.render.skyCosmos && WS.gen.sky?.mode ? WS.gen.sky.mode(spec) : 'classic');
       const layout = mode === 'cosmos' ? WS.render.skyCosmos.layout(spec, this.ctx) : skyLayout(spec);
-      const plan = mode === 'cosmos' ? WS.core.Passes.cosmosSkyPlan(layout, { safeMode: false }) : null;
+      const plan = mode === 'cosmos' ? WS.core.Passes.cosmosSkyPlan(layout) : null;
       // mode, layout, plan and pixel program change only in startBake, with the cube they belong to
       const key = mode + ':' + layout.key + ':' + size + ':' + (plan ? plan.key : 'classic');
       if (key === this.key && (this.cube || this.pendingBuild)) return;
@@ -902,7 +900,7 @@ void main() {
       if (!this.cube) this.configure(this.ctx.engine.spec);
       if (!this.complete) this.finish();
       if (!this.panoramaProgram) {
-        this.panoramaProgram = glu.screen(`
+        this.panoramaProgram = WS.core.Passes.screen(glu, `
 uniform samplerCube uCube; uniform float uExposure, uLod; uniform vec2 uSize; out vec4 o;
 void main() {
   vec2 uv = gl_FragCoord.xy / uSize;

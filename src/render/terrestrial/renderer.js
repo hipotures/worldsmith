@@ -98,7 +98,7 @@ void main() {
   function noiseTextures(ctx) {
     const glu = ctx.glu, gl = glu.gl;
     if (glu.__terraNoise) return glu.__terraNoise;
-    const prog = glu.screen(NOISE_GEN, { name: 'terra-noise-gen' });
+    const prog = WS.core.Passes.screen(glu, NOISE_GEN, { name: 'terra-noise-gen' });
     if (!prog.ready()) return null;
     const fbo = gl.createFramebuffer();
     const make = (size, period, kind) => {
@@ -1989,7 +1989,6 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
       const plan = WS.core.Passes.terrestrialPlan(this.spec, this.params, this.ctx.quality, {
         hasGiant: !!this.sky,
         hasBed: !!this.baker?.geology || !!this.baker?.textures?.bed,
-        safeMode: !!this.ctx.settings?.safeMode,
         closeAll: !!WS.closeAll,
         closeR2: R2,
       });
@@ -2220,7 +2219,7 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
       const rect = R.sphereRect(frame, [0, 0, 0], top * 1.002);
       const common3d = this.noise;
 
-      const wantClose = camR < 2.2 && this.closeStrength(q) > 0 && !this.ctx.settings?.safeMode;
+      const wantClose = camR < 2.2 && this.closeStrength(q) > 0;
       const surfProg = wantClose ? this.passes.programOf('surface-closeup') : this.passes.programOf('surface-orbit');
       const compProg = this.passes.programOf('composite');
       const copyProg = this.passes.programOf('copy');

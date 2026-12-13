@@ -1450,22 +1450,22 @@ void main() {
         BRK_TOTAL_STEPS: q.id === 'low' ? 80 : q.id === 'medium' ? 112 : q.id === 'ultra' ? 240 : q.id === 'max' ? 480 : 150,
       };
       this.programs = {
-        scene: glu.screen(SCENE_FS, { name: 'broken-scene', defines }),
-        coreDist: glu.screen(COREDIST_FS, { name: 'broken-core-distance', defines }),
-        vol: glu.screen(VOL_FS, { name: 'broken-volume' }),
-        rock: glu.program(ROCK_VS, ROCK_FS, { name: 'broken-rocks', defines }),
-        strand: glu.program(STRAND_VS, STRAND_FS, { name: 'broken-tendrils' }),
+        scene: WS.core.Passes.screen(glu, SCENE_FS, { name: 'broken-scene', defines }),
+        coreDist: WS.core.Passes.screen(glu, COREDIST_FS, { name: 'broken-core-distance', defines }),
+        vol: WS.core.Passes.screen(glu, VOL_FS, { name: 'broken-volume' }),
+        rock: WS.core.Passes.program(glu, ROCK_VS, ROCK_FS, { name: 'broken-rocks', defines }),
+        strand: WS.core.Passes.program(glu, STRAND_VS, STRAND_FS, { name: 'broken-tendrils' }),
         composite: Kit.compositeProgram(glu),
         volFilter: Kit.volumeFilterProgram(glu),
       };
-      this.noiseProgram = glu.screen(NOISE_FS, { name: 'broken-noise' });
+      this.noiseProgram = WS.core.Passes.screen(glu, NOISE_FS, { name: 'broken-noise' });
       this.sprites = new Kit.Sprites(ctx, 2600);
 
       this.surfaceSpec = this.makeSurfaceSpec();
       this.baker = new WS.gen.terrain.Baker(ctx, this.surfaceSpec, this);
       this.rebuildLayout();
 
-      await glu.compileAll([...Object.values(this.programs), this.noiseProgram, this.sprites.prog]);
+      await WS.core.Passes.ready(glu, [...Object.values(this.programs), this.noiseProgram, this.sprites.prog]);
       if (this.disposed) return;
       this.queueNoise();
     }

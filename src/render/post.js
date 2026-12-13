@@ -377,13 +377,13 @@ void main() {
       this.ctx = ctx;
       const glu = ctx.glu;
       this.programs = {
-        prefilter: glu.screen(PREFILTER_FS, { name: 'post-bloom-prefilter' }),
-        down: glu.screen(DOWN_FS, { name: 'post-bloom-down' }),
-        up: glu.screen(UP_FS, { name: 'post-bloom-up' }),
-        probe: glu.screen(PROBE_FS, { name: 'post-flare-probe' }),
-        composite: glu.screen(COMPOSITE_FS, { name: 'post-composite' }),
-        compositeLdr: glu.screen(COMPOSITE_FS, { name: 'post-composite-ldr', defines: { LDR_OUT: true } }),
-        fxaa: glu.screen(`#include "common"\n${FXAA_FS}`, { name: 'post-fxaa' }),
+        prefilter: WS.core.Passes.screen(glu, PREFILTER_FS, { name: 'post-bloom-prefilter' }),
+        down: WS.core.Passes.screen(glu, DOWN_FS, { name: 'post-bloom-down' }),
+        up: WS.core.Passes.screen(glu, UP_FS, { name: 'post-bloom-up' }),
+        probe: WS.core.Passes.screen(glu, PROBE_FS, { name: 'post-flare-probe' }),
+        composite: WS.core.Passes.screen(glu, COMPOSITE_FS, { name: 'post-composite' }),
+        compositeLdr: WS.core.Passes.screen(glu, COMPOSITE_FS, { name: 'post-composite-ldr', defines: { LDR_OUT: true } }),
+        fxaa: WS.core.Passes.screen(glu, `#include "common"\n${FXAA_FS}`, { name: 'post-fxaa' }),
       };
       this.targets = null;
     }

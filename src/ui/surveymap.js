@@ -274,8 +274,8 @@ void main() {
     constructor(engine) { this.engine = engine; this.clim = null; this.tec = null; }
     async pass(source, name, W, H, formats, uniforms, alive) {
       const { glu, queue } = this.engine, gl = glu.gl;
-      const program = glu.screen(source, { name });
-      await glu.compileAll([program]);
+      const program = WS.core.Passes.screen(glu, source, { name });
+      await WS.core.Passes.ready(glu, [program]);
       if (!alive()) throw CANCEL;
       const sizes = formats.map((f) => W * H * (f === 'rgba32f' ? 16 : 4));
       const job = await new Promise((resolve, reject) => {

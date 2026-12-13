@@ -1119,18 +1119,18 @@ void main() {
     programs() {
       const glu = this.glu;
       this.p = {
-        surfaceBake: glu.screen(SURFACE_BAKE_FS, { name: 'dyson-surface-bake' }),
-        coronaBake: glu.screen(CORONA_BAKE_FS, { name: 'dyson-corona-bake' }),
-        star: glu.program(STAR_VS, STAR_FS, { name: 'dyson-star' }),
-        near: glu.program(NEAR_VS, NEAR_FS, { name: 'dyson-panel-near' }),
-        far: glu.program(FAR_VS, FAR_FS, { name: 'dyson-panel-far' }),
-        glint: glu.program(GLINT_VS, GLINT_FS, { name: 'dyson-glint' }),
-        station: glu.program(STATION_VS, STATION_FS, { name: 'dyson-station' }),
-        composite: glu.screen(COMPOSITE_FS, { name: 'dyson-composite' }),
-        dust: glu.screen(DUST_FS, { name: 'dyson-dust', defines: { DUST_STEPS: Math.round(clamp(this.ctx.quality.marchSteps * 0.22, 12, 72)) } }),
-        prom: glu.program(PROM_VS, PROM_FS, { name: 'dyson-prominence' }),
-        beam: glu.program(BEAM_VS, BEAM_FS, { name: 'dyson-beam' }),
-        lamp: glu.program(LAMP_VS, GLOW_FS, { name: 'dyson-lamp' }),
+        surfaceBake: WS.core.Passes.screen(glu, SURFACE_BAKE_FS, { name: 'dyson-surface-bake' }),
+        coronaBake: WS.core.Passes.screen(glu, CORONA_BAKE_FS, { name: 'dyson-corona-bake' }),
+        star: WS.core.Passes.program(glu, STAR_VS, STAR_FS, { name: 'dyson-star' }),
+        near: WS.core.Passes.program(glu, NEAR_VS, NEAR_FS, { name: 'dyson-panel-near' }),
+        far: WS.core.Passes.program(glu, FAR_VS, FAR_FS, { name: 'dyson-panel-far' }),
+        glint: WS.core.Passes.program(glu, GLINT_VS, GLINT_FS, { name: 'dyson-glint' }),
+        station: WS.core.Passes.program(glu, STATION_VS, STATION_FS, { name: 'dyson-station' }),
+        composite: WS.core.Passes.screen(glu, COMPOSITE_FS, { name: 'dyson-composite' }),
+        dust: WS.core.Passes.screen(glu, DUST_FS, { name: 'dyson-dust', defines: { DUST_STEPS: Math.round(clamp(this.ctx.quality.marchSteps * 0.22, 12, 72)) } }),
+        prom: WS.core.Passes.program(glu, PROM_VS, PROM_FS, { name: 'dyson-prominence' }),
+        beam: WS.core.Passes.program(glu, BEAM_VS, BEAM_FS, { name: 'dyson-beam' }),
+        lamp: WS.core.Passes.program(glu, LAMP_VS, GLOW_FS, { name: 'dyson-lamp' }),
       };
       return Object.values(this.p);
     }
@@ -1458,7 +1458,7 @@ void main() {
       const inst = new Dyson(ctx, spec);
       const programs = inst.programs();
       try {
-        await ctx.glu.compileAll(programs);
+        await WS.core.Passes.ready(ctx.glu, programs);
         inst.build();
         inst.bake();
       } catch (e) {
