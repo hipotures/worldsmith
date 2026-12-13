@@ -294,6 +294,7 @@ void main() {
       this.motion = { active: false, mode: null, level: 0, scale: 1, size: null, budget: 0 }; // read-only state for tools
       this.motionFrame = null;   // {governor, at}: set when the previous tick drew a moving frame
       this.movedAt = 0;
+      this.drawnAt = -1e9;       // when the planet was last redrawn
       this.editedAt = -1e9;
       this.fastAt = -1e9;        // when the camera last moved fast
       this.view = null;          // camera state of the previous tick, to measure its speed
@@ -607,7 +608,9 @@ void main() {
       const previous = this.motionFrame;
       this.motionFrame = null;
       if (this.suspended && !this.manual) return;
-      if (previous) previous.governor.sample(now - previous.at, now, this.queue.pending() > 0);
+      // frames made slow by a bake's batches say nothing about resolution: an idle view keeps its sharpness through them
+      const baking = this.queue.pending() > 0;
+      if (previous && !(baking && previous.governor === this.governors.idle)) previous.governor.sample(now - previous.at, now, baking);
       const animating = this.animating();
       if (animating) this.time += dt * this.settings.timeScale;
       this.glu.pumpCompiles();
@@ -616,6 +619,12 @@ void main() {
         if (e.contextLost) window.__ws.fatal = String(e.message || e);
         this.emit('error', e, 'sky');
       }
+      // while the camera is dragged, gliding or directed, bake batches stay short enough for 30 fps; otherwise they may
+      // stretch frames to 10 fps, which finishes a heavy bake many times sooner
+      const { state, goal } = this.camera;
+      const steering = this.camera.pointers.size > 0 || this.camera.directed
+        || Math.abs(goal.yaw - state.yaw) + Math.abs(goal.pitch - state.pitch) + Math.abs(goal.distance - state.distance) + v3.len(v3.sub(goal.target, state.target)) > 1e-3;
+      this.queue.frameTarget = steering ? 33 : 100;
       this.queue.pump();
       if (window.__ws) {
         window.__ws.shaders = this.glu.compileStats();
@@ -644,6 +653,10 @@ void main() {
       const camMoved = this.camera.update(dt);
       const resized = this.ensureTargets();
       if (this.manual) return; // stepped: the time, the queue, the renderer and the camera have moved; the frame is drawn by renderOffline()
+      // While a bake runs and nobody steers or records, redraw ten times a second: frames drawn at the display rate queue
+      // up on the GPU ahead of the bake's batches, and on a slower GPU the bake then hardly gets a turn.
+      if (baking && !steering && !resized && !this.recording && now - this.drawnAt < 90) return;
+      this.drawnAt = now;
       const redraw = this.instance.needsRedraw === true || this.sky.needsRedraw === true;
       this.instance.needsRedraw = false;
       this.sky.needsRedraw = false;

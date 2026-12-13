@@ -314,6 +314,10 @@ void main() {
       this.tasks = [];
       this.fence = null;
       this.budget = 4;
+      // how far, in ms, a batch may stretch the time between two pumps (the engine shortens it while the viewer steers).
+      // Not a fixed frame-rate test: where a frame alone takes longer than 1/60 s the pumps are never 24 ms apart, so
+      // such a test could only ever shrink the budget, and a bake then crawled at one tile a frame.
+      this.frameTarget = 100;
       this.issuedAt = 0;
       this.done = 0;
     }
@@ -336,10 +340,11 @@ void main() {
         gl.deleteSync(this.fence);
         this.fence = null;
         const dt = performance.now() - this.issuedAt;
-        if (dt < 24) this.budget = Math.min(this.budget * 1.5, 64);
-        else if (dt > 50) this.budget = Math.max(1, this.budget * 0.6);
+        // grow while pumps still come within the target (they arrive in whole refresh intervals, so allow a little over)
+        if (dt < this.frameTarget * 1.1) this.budget = Math.min(this.budget * 1.5, 64);
+        else if (dt > this.frameTarget * 1.3) this.budget = Math.max(1, this.budget * 0.7);
       }
-      if (!this.tasks.length) return false;
+      if (!this.tasks.length) { this.budget = Math.min(this.budget, 4); return false; }   // the next bake starts gently
       let cost = 0;
       while (this.tasks.length && (cost === 0 || cost + this.tasks[0].cost <= this.budget)) {
         const t = this.tasks.shift();

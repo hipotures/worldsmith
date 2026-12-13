@@ -62,7 +62,10 @@ dependencies**, classic `<script>` files sharing the `window.WS` namespace so it
     cube-map render. Bake shaders declare `uniform int uFace; uniform float uFaceSize;` and compute
     `vec3 dir = cubeDir(uFace, gl_FragCoord.xy / uFaceSize);` (`#include "cube"`). Outputs: `layout(location = i) out ...`.
   * `ctx.queue` (TaskQueue): `push(fn, {cost, owner, barrier})`, `clear(owner)`, `pending(owner)`; the engine pumps it
-    once per frame, paced by GPU fences. `cost` 1 ≈ one 512² tile of a heavy noise shader.
+    once per frame, paced by GPU fences. `cost` 1 ≈ one 512² tile of a heavy noise shader. The budget grows while pumps
+    still come within `frameTarget` ms of each other and shrinks when they come much later (not a fixed frame-rate test,
+    which a slow frame could never pass). The engine sets 100 ms, or 33 ms while the camera is steered, and while a bake
+    runs and nobody steers or records it redraws at most every 90 ms, so frames do not queue up ahead of the bake.
 * GLSL chunks (`src/shaders/common.js`): `common` (saturate, remap, smin/smax…), `hash` (pcg3d, hash3(ivec3,seed)),
   `noise` (`gnoise(p,seed)`, `gnoised` → vec4(value, gradient), `fbm(p,oct,gain,seed)`, `fbmAA(...,footprint)`,
   `ridged`, `fbmEroded`, `billow`, `noiseVec`, `fbmVec`, `curlSphere`, `worley` → (F1,F2,id,id2), `voronoiBorder`),
@@ -486,7 +489,7 @@ makes the film frame by frame on a clock of its own and writes the file itself; 
   parameters give the same pixels whenever they are rendered (`render-check.mjs`: the same file, byte for byte), and a small preview shows what
   the final render will. The page's time is put back at the end.
 * **Waiting for the world.** A bake's GPU work is paced by fences (`TaskQueue`; its `budget` follows the round trip). The wait leaves the engine
-  in its live mode: the page's own frames draw the half-built world at the motion governor's cheap sizes, the rhythm the budget is tuned to, and a
+  in its live mode: the page's own frames draw the half-built world at the motion governor's cheap sizes and pump the queue, and a
   page that is not on screen (no frames: a probe `requestAnimationFrame` says so) gets the same `tick(now)` call from the renderer every 8 ms,
   with the turns in between going to the event loop by `MessageChannel` because a hidden page's timers are held to one a second. Drawing a
   full-size frame of a half-built world instead makes every fence slow and the bake crawl (minutes where the live view takes seconds). Only then is
