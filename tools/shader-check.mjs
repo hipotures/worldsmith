@@ -133,6 +133,7 @@ const main = async () => {
     }
     add('sky-classic-bake', WS.render.CLASSIC_SKY_BAKE_FS);
     add('sky-classic-pixel', WS.render.SKY_FS);
+    add('sky-sun', WS.render.SUN_FS);
 
     const results = [];
     for (const j of jobs) {
