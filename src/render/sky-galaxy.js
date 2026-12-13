@@ -45,6 +45,10 @@
   const WS = window.WS;
 
   WS.glsl.skygalaxy = `
+// the texel's position on the cube face: a staged bake renders into a scratch tile and defines it as gl_FragCoord + the tile origin
+#ifndef SKY_PX
+#define SKY_PX gl_FragCoord.xy
+#endif
 #include "skycosmos"
 
 uniform int   uGalMask;      // 1 inside (the Milky Way), 2 outside (a neighbour galaxy), 4 distant smudges
@@ -355,7 +359,7 @@ void gxMilkyWay(SkyRay r, inout SkyAcc a) {
   int N = uQuality == 0 ? 32 : (uQuality == 1 ? 48 : (uQuality == 2 ? 72 : (uQuality == 3 ? 100 : 140)));
   float t0 = uQuality == 0 ? 0.006 : (uQuality == 1 ? 0.004 : (uQuality == 2 ? 0.003 : (uQuality == 3 ? 0.0025 : 0.002)));
   float c = uQuality == 0 ? 0.20 : (uQuality == 1 ? 0.14 : (uQuality == 2 ? 0.10 : (uQuality == 3 ? 0.075 : 0.055)));
-  float jit = fract(dot(gl_FragCoord.xy + float(uFace) * 37.0, vec2(0.7548776662, 0.5698402910)));
+  float jit = fract(dot(SKY_PX + float(uFace) * 37.0, vec2(0.7548776662, 0.5698402910)));
   vec3 E = vec3(0.0), T = vec3(1.0);
   float dens = 0.0, ageW = 0.0, wSum = 0.0;
   vec3 tintW = vec3(0.0);
@@ -372,7 +376,7 @@ void gxMilkyWay(SkyRay r, inout SkyAcc a) {
     float R = length(x.xy);
     float phi = atan(x.y, x.x);
     float nS, yS, lane;
-    float jh = float(gxHash(ivec3(int(gl_FragCoord.x), int(gl_FragCoord.y), uFace * 512 + i), uGalSeed + 91u) >> 8u) * (1.0 / 16777216.0);
+    float jh = float(gxHash(ivec3(int(SKY_PX.x), int(SKY_PX.y), uFace * 512 + i), uGalSeed + 91u) >> 8u) * (1.0 / 16777216.0);
     vec3 em = gxEmit(x, R, phi, ds, ts * r.fp, ts, ro, rd, ts0, ds, jh, nsMax, nS, yS, lane);
     // --- dust: the physical density times the texture of this range of distance
     float rho = 0.0;
@@ -427,7 +431,7 @@ void gxOuterGalaxy(SkyRay r, inout SkyAcc a) {
   float tau = max(0.5 * (0.05 + gxG.dust.y * 3.0) / max(abs(rd.z), 0.02), 0.05);
   float a0 = atan((t0 - tc) / tau), a1 = atan((t1 - tc) / tau);
   int N = uQuality == 0 ? 96 : (uQuality == 1 ? 160 : (uQuality == 2 ? 224 : (uQuality == 3 ? 320 : 480)));
-  float jit = fract(dot(gl_FragCoord.xy + float(uFace) * 37.0, vec2(0.7548776662, 0.5698402910)));
+  float jit = fract(dot(SKY_PX + float(uFace) * 37.0, vec2(0.7548776662, 0.5698402910)));
   float foot = length(ro) * r.fp * 0.8;       // the size of a texel at the galaxy, kpc
   vec3 E = vec3(0.0), T = vec3(1.0);
   float tPrev = t0;
@@ -442,7 +446,7 @@ void gxOuterGalaxy(SkyRay r, inout SkyAcc a) {
     if (R > Rm) continue;
     float phi = atan(x.y, x.x);
     float nS, yS, lane;
-    float jh = float(gxHash(ivec3(int(gl_FragCoord.x), int(gl_FragCoord.y), uFace * 512 + i), uGalOSeed + 91u) >> 8u) * (1.0 / 16777216.0);
+    float jh = float(gxHash(ivec3(int(SKY_PX.x), int(SKY_PX.y), uFace * 512 + i), uGalOSeed + 91u) >> 8u) * (1.0 / 16777216.0);
     vec3 em = gxEmit(x, R, phi, max(ds, foot), foot, 1e3, ro, rd, ts0, ds, jh, 4, nS, yS, lane);
     float rho = 0.0;
     if (uGalDbg != 1) {

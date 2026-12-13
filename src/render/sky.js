@@ -570,8 +570,8 @@ void main() {
       if (this.scratch) for (const pair of this.scratch) for (const t of pair) t.dispose();
       const glu = this.ctx.glu;
       const pair = () => [
-        glu.texture2D({ width: tileSize, height: tileSize, format: 'rgba16f', filter: 'nearest' }),
-        glu.texture2D({ width: tileSize, height: tileSize, format: 'rgba16f', filter: 'nearest' }),   // float between passes: clamped only by the last
+        glu.texture2D({ width: tileSize, height: tileSize, format: 'rgba32f', filter: 'nearest' }),
+        glu.texture2D({ width: tileSize, height: tileSize, format: 'rgba32f', filter: 'nearest' }),   // full float between passes, as in one pass: clamped only by the last
       ];
       this.scratch = [pair(), pair()];
       this.scratchSize = tileSize;

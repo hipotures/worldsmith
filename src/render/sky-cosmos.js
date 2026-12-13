@@ -101,6 +101,7 @@ uniform uint uSeed;
 uniform int uLayers;
 uniform int uQuality;
 uniform vec2 uTileOrigin;
+#define SKY_PX (gl_FragCoord.xy + uTileOrigin)
 #include "skycosmos"
 ${pass.first ? '' : 'uniform sampler2D uPrevL, uPrevP;\nuniform ivec2 uScratchOrigin;'}
 ${pass.hasLens ? '#include "skylens"' : ''}
