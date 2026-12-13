@@ -115,14 +115,20 @@ void main() { o = texelFetch(uSrc, ivec2(gl_FragCoord.xy) + uOffset, 0); }`;
 
     /** compiled alongside the reference programs by prepare() */
     tiledPrograms(features, modules) {
-      const glu = this.glu;
-      const p = this.createPrograms(features, modules, { TILED: true }, this.bakeAO);
-      this.ownPrograms = Object.values(p);   // every TILED variant: no other user shares them
-      p.minmax = glu.screen(MINMAX_FS, { name: 'tiled-minmax' });
-      p.read = glu.screen(READ_FS, { name: 'tiled-read' });
-      p.box = glu.screen(BOX_FS, { name: 'tiled-box' });
-      this.ownPrograms.push(p.minmax, p.read, p.box);
-      return { elevation: p.elevation, normal: p.normal, segments: p.segments, surface: p.surface, clouds: p.clouds, minmax: p.minmax, read: p.read, box: p.box };
+      const set = this.createPrograms(features, modules, { TILED: true }, this.bakeAO, [
+        { id: 'minmax', priority: 0, program: () => ({ fs: MINMAX_FS, name: 'tiled-minmax' }) },
+        { id: 'read', priority: 0, program: () => ({ fs: READ_FS, name: 'tiled-read' }) },
+        { id: 'box', priority: 0, program: () => ({ fs: BOX_FS, name: 'tiled-box' }) },
+      ]);
+      return {
+        manager: set.manager,
+        finish: () => {
+          const p = set.finish();
+          // every TILED variant: no other user shares them
+          this.ownPrograms = Object.values(p).filter(Boolean).flatMap((v) => (v instanceof WS.core.Passes.Chain ? v.programs : [v]));
+          return { elevation: p.elevation, normal: p.normal, segments: p.segments, surface: p.surface, clouds: p.clouds, minmax: p.minmax, read: p.read, box: p.box };
+        },
+      };
     }
 
     tex2D(format, size) { return this.own(this.glu.texture2D({ width: size, height: size, format })); }
@@ -136,15 +142,19 @@ void main() { o = texelFetch(uSrc, ivec2(gl_FragCoord.xy) + uOffset, 0); }`;
           this.queue.push(() => {
             if (this.disposed) return;
             try {
-              glu.resetState();
-              this.fbo(targets, 0);
-              gl.enable(gl.SCISSOR_TEST);
-              gl.scissor(x, y, w, h);
-              program.use();
-              program.set(uniforms);
-              program.set(local);
-              glu.drawFullscreen();
-              gl.disable(gl.SCISSOR_TEST);
+              if (program instanceof WS.core.Passes.Chain) {
+                program.run({ bindFinal: () => this.fbo(targets, 0), x, y, w, h, uniforms, local });
+              } else {
+                glu.resetState();
+                this.fbo(targets, 0);
+                gl.enable(gl.SCISSOR_TEST);
+                gl.scissor(x, y, w, h);
+                program.use();
+                program.set(uniforms);
+                program.set(local);
+                glu.drawFullscreen();
+                gl.disable(gl.SCISSOR_TEST);
+              }
             } catch (e) { reject(e); }
           }, { cost: Math.max(0.02, (cost * w * h) / (512 * 512)), owner: this.owner });
         }
@@ -654,10 +664,15 @@ void main() { o = texelFetch(uSrc, ivec2(gl_FragCoord.xy) + uOffset, 0); }`;
     const b = new TiledBaker({ glu, gl: glu.gl, queue: new WS.core.gl.TaskQueue(glu), quality: {} }, spec);
     try {
       b.bakeAO = true;
-      const p = b.tiledPrograms(T.resolveFeatures(b.spec), T.elevationModules(b.spec));
-      await glu.compileAll(Object.values(p));
+      const set = b.tiledPrograms(T.resolveFeatures(b.spec), T.elevationModules(b.spec));
+      await set.manager.whenReady();
+      const p = set.finish();
       const units = {};
-      for (const [k, v] of Object.entries(p)) units[k] = v.samplers.reduce((n, u) => n + u.units.length, 0);
+      const count = (prog) => prog.samplers.reduce((n, u) => n + u.units.length, 0);
+      for (const [k, v] of Object.entries(p)) {
+        if (v instanceof WS.core.Passes.Chain) for (const s of v.passes) units[`${k}:${s.id}`] = count(s.program);
+        else units[k] = count(v);
+      }
       return units;
     } finally { b.dispose(); }
   };

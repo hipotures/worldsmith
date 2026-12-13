@@ -43,6 +43,34 @@ float hash12(vec2 p) { uvec2 q = floatBitsToUint(p); return float(hashU(q.x ^ ha
 #include "hash"
 const mat3 NOISE_ROT = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
 vec3 gradAt(ivec3 c, uint seed) { return hash3(c, seed) * 2.0 - 1.0; }
+#ifdef NOISE_LOOP
+// The eight corners are a loop with a uniform bound (uZero), not written out: noise is inlined at every call site and
+// eight copies of the hash at each made the D3D compiler on Windows take minutes. The operations per corner and the
+// blend are the written-out ones.
+float gnoise(vec3 x, uint seed) {
+  vec3 p = floor(x), w = x - p; ivec3 i = ivec3(p);
+  vec3 u = w * w * w * (w * (w * 6.0 - 15.0) + 10.0);
+  float v[8];
+  for (int c = uZero; c < 8; c++) {
+    ivec3 o = ivec3(c & 1, (c >> 1) & 1, c >> 2);
+    v[c] = dot(gradAt(i + o, seed), w - vec3(o));
+  }
+  return mix(mix(mix(v[0], v[1], u.x), mix(v[2], v[3], u.x), u.y), mix(mix(v[4], v[5], u.x), mix(v[6], v[7], u.x), u.y), u.z);
+}
+// returns vec4(value, gradient)
+vec4 gnoised(vec3 x, uint seed) {
+  vec3 p = floor(x), w = x - p; ivec3 i = ivec3(p);
+  vec3 u = w * w * w * (w * (w * 6.0 - 15.0) + 10.0);
+  vec3 du = 30.0 * w * w * (w * (w - 2.0) + 1.0);
+  vec3 G[8]; float V[8];
+  for (int c = uZero; c < 8; c++) {
+    ivec3 o = ivec3(c & 1, (c >> 1) & 1, c >> 2);
+    G[c] = gradAt(i + o, seed);
+    V[c] = dot(G[c], w - vec3(o));
+  }
+  vec3 ga = G[0], gb = G[1], gc = G[2], gd = G[3], ge = G[4], gf = G[5], gg = G[6], gh = G[7];
+  float va = V[0], vb = V[1], vc = V[2], vd = V[3], ve = V[4], vf = V[5], vg = V[6], vh = V[7];
+#else
 float gnoise(vec3 x, uint seed) {
   vec3 p = floor(x), w = x - p; ivec3 i = ivec3(p);
   vec3 u = w * w * w * (w * (w * 6.0 - 15.0) + 10.0);
@@ -65,6 +93,7 @@ vec4 gnoised(vec3 x, uint seed) {
   vec3 ge = gradAt(i + ivec3(0, 0, 1), seed), gf = gradAt(i + ivec3(1, 0, 1), seed), gg = gradAt(i + ivec3(0, 1, 1), seed), gh = gradAt(i + ivec3(1, 1, 1), seed);
   float va = dot(ga, w), vb = dot(gb, w - vec3(1, 0, 0)), vc = dot(gc, w - vec3(0, 1, 0)), vd = dot(gd, w - vec3(1, 1, 0));
   float ve = dot(ge, w - vec3(0, 0, 1)), vf = dot(gf, w - vec3(1, 0, 1)), vg = dot(gg, w - vec3(0, 1, 1)), vh = dot(gh, w - vec3(1, 1, 1));
+#endif
   float k1 = vb - va, k2 = vc - va, k3 = ve - va, k4 = va - vb - vc + vd, k5 = va - vc - ve + vg, k6 = va - vb - ve + vf, k7 = -va + vb + vc - vd + ve - vf - vg + vh;
   float v = va + u.x * k1 + u.y * k2 + u.z * k3 + u.x * u.y * k4 + u.y * u.z * k5 + u.z * u.x * k6 + u.x * u.y * u.z * k7;
   vec3 g = ga + u.x * (gb - ga) + u.y * (gc - ga) + u.z * (ge - ga) + u.x * u.y * (ga - gb - gc + gd) + u.y * u.z * (ga - gc - ge + gg)

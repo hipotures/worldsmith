@@ -879,7 +879,7 @@ void main() {
 
     async init() {
       const { glu } = this.ctx;
-      const prog = (vs, fs, name, defines) => glu.program(vs, fs, { name, defines });
+      const prog = (vs, fs, name, defines) => WS.core.Passes.program(glu, vs, fs, { name, defines });
       this.programs = {
         frag: prog(FRAG_VS, FRAG_FS, 'shatter-fragment'),
         fragSun: prog(FRAG_VS, EMPTY_FS, 'shatter-fragment-shadow', { SHADOW: 1 }),
@@ -888,18 +888,18 @@ void main() {
         strand: prog(STRAND_VS, STRAND_FS, 'shatter-strand'),
         shard: prog(SHARD_VS, SHARD_FS, 'shatter-shard'),
         ember: prog(EMBER_VS, EMBER_FS, 'shatter-ember'),
-        vol: glu.screen(VOL_FS, { name: 'shatter-volume' }),
+        vol: WS.core.Passes.screen(glu, VOL_FS, { name: 'shatter-volume' }),
         composite: Kit.compositeProgram(glu),
         volFilter: Kit.volumeFilterProgram(glu),
       };
       this.bakePrograms = {
-        sdf: glu.screen(SDF_FS, { name: 'shatter-sdf' }),
-        crust: glu.screen(CRUST_FS, { name: 'shatter-crust' }),
+        sdf: WS.core.Passes.screen(glu, SDF_FS, { name: 'shatter-sdf' }),
+        crust: WS.core.Passes.screen(glu, CRUST_FS, { name: 'shatter-crust' }),
       };
       this.layout();
       this.noise = Kit.noise3D(this.ctx, Math.min(128, glu.max3DSize), (this.spec.noiseSeed ^ 0x7ee1) >>> 0);
       this.detail = Kit.detailMaps(this.ctx, (this.spec.noiseSeed >>> 7) & 0xffffff, Math.min(this.qid === 'low' ? 512 : 1024, this.ctx.glu.maxTextureSize));
-      await glu.compileAll([...Object.values(this.programs), ...Object.values(this.bakePrograms), this.noise.program, this.detail.program]);
+      await WS.core.Passes.ready(glu, [...Object.values(this.programs), ...Object.values(this.bakePrograms), this.noise.program, this.detail.program]);
       if (this.disposed) return;
       this.queueBakes();
     }

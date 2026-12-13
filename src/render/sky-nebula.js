@@ -84,8 +84,19 @@ vec3 nbNd(vec2 p, uint s) {
   ivec2 ii = ivec2(i);
   vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+#ifdef NOISE_LOOP
+  vec2 G[4]; float V[4];   // the corners in a loop (inlined at some 200 sites); the same operations as written out
+  for (int c = uZero; c < 4; c++) {
+    ivec2 o = ivec2(c & 1, c >> 1);
+    G[c] = nbG(ii + o, s);
+    V[c] = dot(G[c], f - vec2(o));
+  }
+  vec2 ga = G[0], gb = G[1], gc = G[2], gd = G[3];
+  float va = V[0], vb = V[1], vc = V[2], vd = V[3];
+#else
   vec2 ga = nbG(ii, s), gb = nbG(ii + ivec2(1, 0), s), gc = nbG(ii + ivec2(0, 1), s), gd = nbG(ii + ivec2(1, 1), s);
   float va = dot(ga, f), vb = dot(gb, f - vec2(1.0, 0.0)), vc = dot(gc, f - vec2(0.0, 1.0)), vd = dot(gd, f - vec2(1.0, 1.0));
+#endif
   float k = va - vb - vc + vd;
   float v = va + u.x * (vb - va) + u.y * (vc - va) + u.x * u.y * k;
   vec2 d = ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) + du * (u.yx * k + vec2(vb - va, vc - va));

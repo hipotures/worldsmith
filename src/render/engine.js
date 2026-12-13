@@ -250,8 +250,8 @@ void main() {
         this.lost = true;
         const active = this.glu.activeCompiles();
         const msg = active.length
-          ? `The graphics context was lost while compiling shader "${active[0].name}" (${(active[0].ms / 1000).toFixed(1)}s). Your browser or GPU driver likely timed out compiling a complex shader. Reload in Safe Mode (?safe=1) to use lighter shaders.`
-          : 'The graphics context was lost (either video memory ran out or a shader/GPU operation timed out). Reload in Safe Mode (?safe=1) or try a lower quality (?q=medium).';
+          ? `The graphics context was lost while compiling shader "${active[0].name}" (${(active[0].ms / 1000).toFixed(1)}s). Your browser or GPU driver likely timed out compiling it.`
+          : 'The graphics context was lost (either video memory ran out or a shader/GPU operation timed out). Try a lower quality (?q=medium).';
         const error = new Error(msg);
         error.contextLost = true;
         WS.reportError('context lost', error);
@@ -261,7 +261,7 @@ void main() {
       });
       this.camera = new WS.core.OrbitCamera(canvas);
       this.quality = { ...(Object.hasOwn(QUALITY, opts.quality) ? QUALITY[opts.quality] : QUALITY.high) };
-      this.settings = { exposure: 1, bloom: 1, tonemap: 'agx', renderScale: 1, animate: true, timeScale: 1, sunAzimuth: null, sunElevation: null, vignette: 1, grain: 0, flare: 1, dynamicResolution: true, fade: 1, hud: 'off', hudStyle: 'survey', keptWorlds: null, worldMemoryGB: 4.5, skyOnly: false, safeMode: !!opts.safeMode }; // fade: 0..1 multiplies the exposure (the cinematic director opens and closes a film with it)
+      this.settings = { exposure: 1, bloom: 1, tonemap: 'agx', renderScale: 1, animate: true, timeScale: 1, sunAzimuth: null, sunElevation: null, vignette: 1, grain: 0, flare: 1, dynamicResolution: true, fade: 1, hud: 'off', hudStyle: 'survey', keptWorlds: null, worldMemoryGB: 4.5, skyOnly: false }; // fade: 0..1 multiplies the exposure (the cinematic director opens and closes a film with it)
       const engine = this;
       this.ctx = {
         engine, glu: this.glu, gl: this.glu.gl, queue: this.queue,
@@ -300,11 +300,11 @@ void main() {
       this.fence = null;         // keeps at most one still (accumulation) frame in flight
       this.lastProgress = -1;
       this.fps = 60;
-      this.copyProgram = this.glu.screen(
+      this.copyProgram = WS.core.Passes.screen(this.glu, 
         'uniform sampler2D uTex; uniform float uAlpha; out vec4 o; void main(){ o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, uAlpha); }',
         { name: 'accumulate' },
       );
-      this.upscaleProgram = this.glu.screen(UPSCALE_FS, { name: 'upscale' });
+      this.upscaleProgram = WS.core.Passes.screen(this.glu, UPSCALE_FS, { name: 'upscale' });
     }
     on(ev, fn) { (this.listeners[ev] ||= []).push(fn); return () => { this.listeners[ev] = this.listeners[ev].filter((f) => f !== fn); }; }
     emit(ev, ...a) { for (const f of this.listeners[ev] || []) { try { f(...a); } catch (e) { WS.reportError('listener ' + ev, e); } } }
@@ -851,7 +851,7 @@ void main() {
   // Fallback renderer used when a family file did not register (keeps the app usable while developing).
   WS.registerFamily('placeholder', {
     create(ctx, spec) {
-      const prog = ctx.glu.screen(`
+      const prog = WS.core.Passes.screen(ctx.glu, `
         #include "frame"
         #include "intersect"
         #include "noise"

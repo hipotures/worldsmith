@@ -305,7 +305,7 @@ void main() {
   /** tileable 3D noise: r perlin-worley, g perlin fbm, b ridged, a worley fbm */
   Kit.noise3D = (ctx, size, seed) => {
     const { gl, glu } = ctx;
-    const prog = glu.screen(NOISE3_FS, { name: 'debris-noise3d' });
+    const prog = WS.core.Passes.screen(glu, NOISE3_FS, { name: 'debris-noise3d' });
     const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_3D, tex);
@@ -445,7 +445,7 @@ void main() {
   /** returns {regolith, fracture, bake(kind)} tileable detail textures (mipmapped) */
   Kit.detailMaps = (ctx, seed, size) => {
     const { glu } = ctx;
-    const prog = glu.screen(DETAIL_FS, { name: 'debris-detail' });
+    const prog = WS.core.Passes.screen(glu, DETAIL_FS, { name: 'debris-detail' });
     const mk = () => glu.texture2D({ width: size, height: size, format: 'rgba8', mipmaps: true, wrap: 'repeat', aniso: 8 });
     const set = {
       program: prog, regolith: mk(), fracture: mk(),
@@ -506,7 +506,7 @@ void main() {
   }
   o = sum / w;
 }`;
-  Kit.volumeFilterProgram = (glu) => glu.screen(VOLFILTER_FS, { name: 'debris-volume-filter' });
+  Kit.volumeFilterProgram = (glu) => WS.core.Passes.screen(glu, VOLFILTER_FS, { name: 'debris-volume-filter' });
   /** filters 'vol' into 'target' and returns the texture to composite */
   Kit.filterVolume = (ctx, prog, msaa, vol, target) => {
     ctx.glu.framebuffer([target]);
@@ -515,7 +515,7 @@ void main() {
     ctx.glu.drawFullscreen();
     return target;
   };
-  Kit.compositeProgram = (glu) => glu.screen(COMPOSITE_FS, { name: 'debris-composite' });
+  Kit.compositeProgram = (glu) => WS.core.Passes.screen(glu, COMPOSITE_FS, { name: 'debris-composite' });
   Kit.composite = (ctx, prog, msaa, vol) => {
     ctx.glu.blend('transmit');
     prog.use().set({ uColor: msaa.color, uDist: msaa.dist, uVol: vol, uFull: [msaa.width, msaa.height], uHalf: [vol.width, vol.height] });
@@ -580,7 +580,7 @@ void main() {
       this.capacity = capacity;
       this.data = new Float32Array(capacity * 12);
       this.count = 0;
-      this.prog = glu.program(SPRITE_VS, SPRITE_FS, { name: 'debris-sprites' });
+      this.prog = WS.core.Passes.program(glu, SPRITE_VS, SPRITE_FS, { name: 'debris-sprites' });
       this.buf = gl.createBuffer();
       const quad = new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]);
       this.mesh = glu.mesh({
@@ -820,9 +820,9 @@ void main() {
 }`;
 
   Kit.shapePrograms = (glu) => ({
-    radius: glu.screen(SHAPE_RADIUS_FS, { name: 'debris-shape-radius' }),
-    mask: glu.screen(SHAPE_MASK_FS, { name: 'debris-shape-mask' }),
-    finish: glu.screen(SHAPE_FINISH_FS, { name: 'debris-shape-finish' }),
+    radius: WS.core.Passes.screen(glu, SHAPE_RADIUS_FS, { name: 'debris-shape-radius' }),
+    mask: WS.core.Passes.screen(glu, SHAPE_MASK_FS, { name: 'debris-shape-mask' }),
+    finish: WS.core.Passes.screen(glu, SHAPE_FINISH_FS, { name: 'debris-shape-finish' }),
   });
 
   /** random shape parameters for a family kind */
@@ -1698,7 +1698,7 @@ void main() {
 
     async init() {
       const { glu } = this.ctx;
-      const prog = (vs, fs, name, defines) => glu.program(vs, fs, { name, defines });
+      const prog = (vs, fs, name, defines) => WS.core.Passes.program(glu, vs, fs, { name, defines });
       this.programs = {
         rock: prog(ROCK_VS, ROCK_FS, 'belt-rock'),
         rockShadow: prog(ROCK_VS, SHADOW_FS, 'belt-rock-shadow', { SHADOW: 1 }),
@@ -1708,8 +1708,8 @@ void main() {
         structShadow: prog(STRUCT_VS, SHADOW_FS, 'belt-struct-shadow', { SHADOW: 1 }),
         rockPoint: prog(ROCKPOINT_VS, POINT_FS, 'belt-rock-points'),
         ringPoint: prog(RINGPOINT_VS, POINT_FS, 'belt-ring-points'),
-        planet: glu.screen(PLANET_FS, { name: 'belt-planet' }),
-        dust: glu.screen(DUST_FS, { name: 'belt-dust' }),
+        planet: WS.core.Passes.screen(glu, PLANET_FS, { name: 'belt-planet' }),
+        dust: WS.core.Passes.screen(glu, DUST_FS, { name: 'belt-dust' }),
         composite: Kit.compositeProgram(glu),
         volFilter: Kit.volumeFilterProgram(glu),
       };
@@ -1718,7 +1718,7 @@ void main() {
       this.layout();
       this.noise = Kit.noise3D(this.ctx, Math.min(128, glu.max3DSize), this.spec.noiseSeed ^ 0x51ed);
       this.detail = Kit.detailMaps(this.ctx, this.spec.noiseSeed & 0xffffff, Math.min(this.qid === 'low' ? 512 : 1024, this.ctx.glu.maxTextureSize));
-      await glu.compileAll([...Object.values(this.programs), ...Object.values(this.shapePrograms), this.noise.program, this.detail.program, this.sprites.prog]);
+      await WS.core.Passes.ready(glu, [...Object.values(this.programs), ...Object.values(this.shapePrograms), this.noise.program, this.detail.program, this.sprites.prog]);
       if (this.disposed) return;
       this.queueBakes();
     }

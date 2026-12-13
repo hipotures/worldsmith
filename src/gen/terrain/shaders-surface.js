@@ -802,6 +802,205 @@ vec3 flowCoord(vec3 p) {
 }
 `;
 
+  // ------------------------------------------------------------------------------------ the surface as a pass chain
+  // Like the elevation (shaders-elevation.js): one program with every material was far too large for slow shader
+  // compilers (Direct3D's FXC on Windows). The same statements run as a chain of passes per tile
+  // (WS.core.Passes.Chain): the context of the point and the sea floor are computed once into a float32 array texture,
+  // then the land and finishing sections of main() follow in their order, as many per pass as the compile budget
+  // allows, each reading the surface state the pass before left. The sections are cut from SURFACE itself at its
+  // comments, so the chain and the single program cannot drift apart.
+  const SBODY = SURFACE.slice(SURFACE.indexOf('void main() {') + 'void main() {\n'.length, SURFACE.lastIndexOf('}'));
+  const scut = (text, from, to) => {
+    const a = text.indexOf(from), b = to ? text.indexOf(to, a + from.length) : text.length;
+    if (a < 0 || b < 0) throw new Error(`surface chain: section marker not found: ${a < 0 ? from : to}`);
+    return text.slice(a, b);
+  };
+  const swap = (text, from, to) => {
+    if (text.indexOf(from) < 0) throw new Error(`surface chain: statement not found: ${from}`);
+    return text.replace(from, to);
+  };
+  const S_CTX = scut(SBODY, '  vec2 st = BAKE_PIXEL / uFaceSize;', '  vec4 x0 = BAKE_LOD(uAux0');
+  const S_AUX = scut(SBODY, '  vec4 x0 = BAKE_LOD(uAux0', '\n  Surface s;');
+  const S_INIT = scut(SBODY, '  Surface s;', '\n  float warm = band');
+  const S_DERIVED = scut(SBODY, '  float warm = band', '\n  Surface sea = s;');
+  const S_SEA = scut(SBODY, '  Surface sea = s;', '  if (seaCov < 0.999) {');
+  const S_LAND = scut(SBODY, '  if (seaCov < 0.999) {\n', '  if (seaCov > 0.001) {           // blend').replace('  if (seaCov < 0.999) {\n', '').replace(/  }\s*$/, '');
+  const S_GEO = scut(S_LAND, '#ifdef S_GEOLOGY\n', '#else\n').replace('#ifdef S_GEOLOGY\n', '');
+  const S_NOGEO = scut(S_LAND, '#else\n', '#endif\n    // dune fields').replace('#else\n', '');
+  const S_REST = scut(S_LAND, '    // dune fields');
+  const LAND_OPS = [
+    { id: 'geology', code: '#ifdef S_GEOLOGY\n' + swap(swap(S_GEO, 'float forest = 0.0, cover = 0.0, rockMask = 0.0;', 'forest = 0.0; cover = 0.0; rockMask = 0.0;'), 'vec3 rock = PAL_rock;', 'rock = PAL_rock;') + '#endif\n' },
+    { id: 'ground', code: '#ifndef S_GEOLOGY\n' + swap(scut(S_NOGEO, '    vec3 rock = bedrock', '    // vegetation cover'), 'vec3 rock = bedrock(c, arid, warm);', 'rock = bedrock(c, arid, warm);') + '#endif\n' },
+    { id: 'vegetation', code: '#ifndef S_GEOLOGY\n' + swap(scut(S_NOGEO, '    // vegetation cover', '    // bare rock on steep ground'), 'float forest = 0.0, cover = 0.0;', 'forest = 0.0; cover = 0.0;') + '#endif\n' },
+    { id: 'rock', code: '#ifndef S_GEOLOGY\n' + swap(scut(S_NOGEO, '    // bare rock on steep ground', '    // canyon walls and mesas'), 'float rockMask = saturate(', 'rockMask = saturate(') + '#endif\n' },
+    { id: 'strata', code: '#ifndef S_GEOLOGY\n' + scut(S_NOGEO, '    // canyon walls and mesas', '    // dry channels and wadis') + '#endif\n' },
+    { id: 'wadis', code: '#ifndef S_GEOLOGY\n' + scut(S_NOGEO, '    // dry channels and wadis') + '#endif\n' },
+    { id: 'dunes', code: scut(S_REST, '    // dune fields', '    // evaporites') },
+    { id: 'salt', code: scut(S_REST, '    // evaporites', '    // volcanic fields') },
+    { id: 'volcanic', code: scut(S_REST, '    // volcanic fields', '    // airless bodies') },
+    { id: 'maria', code: scut(S_REST, '    // airless bodies', '    if (c.t.ejecta > 0.005)') },
+    { id: 'ejecta', code: scut(S_REST, '    if (c.t.ejecta > 0.005)', '#ifdef S_ICESHELL') },
+    { id: 'iceshell', code: scut(S_REST, '#ifdef S_ICESHELL', '#ifdef S_CONVECTION') },
+    { id: 'convection', code: scut(S_REST, '#ifdef S_CONVECTION', '    // beaches') },
+    { id: 'beaches', code: swap(scut(S_REST, '    // beaches', '    // civilisation'), 'float shore = step(min(min(hl, hr), min(hd, hu)), 0.0);', 'float shore = step(shoreMin, 0.0);') },
+    { id: 'farms', code: scut(S_REST, '    // civilisation', '    // metal-rich crust') },
+    { id: 'metal', code: scut(S_REST, '    // metal-rich crust', '    // inland water') },
+    { id: 'water', code: scut(S_REST, '    // inland water') },
+  ].map((op) => Object.assign(op, { land: true }));
+  const AFTER_OPS = [
+    { id: 'shore', code: scut(SBODY, '  if (seaCov > 0.001) {           // blend', '  // ------------------------------------------------------------------------------------------- snow and ice') },
+    { id: 'snow', code: scut(SBODY, '#ifdef S_SNOW\n  if (!c.ocean) {', '  if (c.t.ice > 0.01 && !c.ocean && !seaIce) {') },
+    { id: 'glaciers', code: scut(SBODY, '  if (c.t.ice > 0.01 && !c.ocean && !seaIce) {', '  if (seaIce) {') },
+    { id: 'seaice', code: scut(SBODY, '  if (seaIce) {', '  // --------------------------------------------------------------------------------------------------- lava') },
+    { id: 'lava', code: scut(SBODY, '  // --------------------------------------------------------------------------------------------------- lava', '  // ------------------------------------------------------------------------------------------- night lights') },
+    { id: 'lights', code: scut(SBODY, '  // ------------------------------------------------------------------------------------------- night lights', '  featuresSurface(s, c);') },
+    { id: 'features', code: '  featuresSurface(s, c);\n' },
+    { id: 'flow', code: scut(SBODY, '  // colour zones (the Woven looks)', '  s.albedo = clamp(s.albedo, vec3(0.0), vec3(0.95));') },
+  ];
+  const S_FINAL = scut(SBODY, '  s.albedo = clamp(s.albedo, vec3(0.0), vec3(0.95));');
+  const S_SEAICE_FLAG = '  bool seaIce = oceanOn && h >= 0.0 && h < 0.0025 && c.hSmooth < 0.003 && c.t.ice > 0.55;\n';
+  if (SBODY.indexOf(S_SEAICE_FLAG) < 0) throw new Error('surface chain: sea ice flag not found');
+  const SURF_CHAIN_IO = `
+uniform sampler2DArray uGeoS, uAuxS, uStateS;
+uniform ivec2 uStateOrigin;
+vec4 chainGeo(int l) { return texelFetch(uGeoS, ivec3(ivec2(gl_FragCoord.xy) - uStateOrigin, l), 0); }
+vec4 chainAux(int l) { return texelFetch(uAuxS, ivec3(ivec2(gl_FragCoord.xy) - uStateOrigin, l), 0); }
+vec4 chainState(int l) { return texelFetch(uStateS, ivec3(ivec2(gl_FragCoord.xy) - uStateOrigin, l), 0); }
+#ifdef CHAIN_SCRATCH
+#ifdef S_GEOLOGY
+#define oChain4 oBed
+#else
+layout(location = 4) out vec4 oChain4;
+#endif
+layout(location = 5) out vec4 oChain5;
+#endif
+`;
+  // the context pass: what main() computes before it reads the elevation masks
+  const S_CTX_MAIN = 'void main() {\n' + S_CTX + `
+  oAlbedo = vec4(c.grad, c.slope);
+  oMaterial = vec4(c.curv, c.aspect, c.hSmooth, c.temperature);
+  oEmissive = vec4(c.moisture, c.flow, c.playa, c.coast);
+  oLights = c.river;
+  oChain4 = vec4(c.civ, c.wind.xy);
+  oChain5 = vec4(c.wind.z, seaCov, min(min(hl, hr), min(hd, hu)), h);
+}
+`;
+  const S_LOAD = `
+  vec2 st = BAKE_PIXEL / uFaceSize;
+  vec3 p = cubeDir(uFace, st);
+  SurfCtx c;
+  c.p = p; c.lat = p.y; c.footprint = uFootprint;
+  vec4 C0 = chainGeo(0), C1 = chainGeo(1), C2 = chainGeo(2), C3 = chainGeo(3), C4 = chainGeo(4), C5 = chainGeo(5);
+  c.grad = C0.xyz; c.slope = C0.w;
+  c.curv = C1.x; c.aspect = C1.y; c.hSmooth = C1.z; c.temperature = C1.w;
+  c.moisture = C2.x; c.flow = C2.y; c.playa = C2.z; c.coast = C2.w;
+  c.river = C3; c.civ = C4.xy; c.wind = vec3(C4.zw, C5.x);
+  float seaCov = C5.y, shoreMin = C5.z, h = C5.w;
+  bool oceanOn = uOceanOn > 0.5;
+  c.h = h;
+  c.ocean = seaCov > 0.5;
+` + S_AUX + '\n' + S_INIT + '\n' + S_DERIVED + '\n' + S_SEAICE_FLAG + `  vec3 rock = vec3(0.0);
+  float forest = 0.0, cover = 0.0, rockMask = 0.0;
+`;
+  // the sea floor pass: the sea Surface of main(), into the chain's aux array
+  const S_SEA_MAIN = 'void main() {\n' + S_LOAD + S_SEA + `
+  oAlbedo = vec4(sea.albedo, sea.roughness);
+  oMaterial = vec4(sea.water, sea.ice, sea.metal, sea.mask);
+  oEmissive = vec4(sea.emissive, sea.lightPhase);
+  oLights = vec4(sea.lights, 0.0);
+}
+`;
+  const S_SEA_READ = `
+  Surface sea;
+  {
+    vec4 E0 = chainAux(0), E1 = chainAux(1), E2 = chainAux(2), E3 = chainAux(3);
+    sea.albedo = E0.rgb; sea.roughness = E0.a; sea.water = E1.x; sea.ice = E1.y; sea.metal = E1.z; sea.mask = E1.w;
+    sea.emissive = E2.rgb; sea.lightPhase = E2.a; sea.lights = E3.rgb;
+  }
+`;
+  const S_STATE_READ = `
+  {
+    vec4 S0 = chainState(0), S1 = chainState(1), S2 = chainState(2), S3 = chainState(3), S4 = chainState(4), S5 = chainState(5);
+    s.albedo = S0.rgb; s.roughness = S0.a; s.water = S1.x; s.ice = S1.y; s.metal = S1.z; s.mask = S1.w;
+    s.emissive = S2.rgb; s.lightPhase = S2.a; s.lights = S3.rgb; forest = S3.a;
+    cover = S4.x; rockMask = S4.y;
+#ifdef S_GEOLOGY
+    gBed = S5;
+#else
+    rock = S5.xyz;
+#endif
+  }
+`;
+  const S_STATE_WRITE = `
+  oAlbedo = vec4(s.albedo, s.roughness);
+  oMaterial = vec4(s.water, s.ice, s.metal, s.mask);
+  oEmissive = vec4(s.emissive, s.lightPhase);
+  oLights = vec4(s.lights, forest);
+  oChain4 = vec4(cover, rockMask, 0.0, 0.0);
+#ifdef S_GEOLOGY
+  oChain5 = gBed;
+#else
+  oChain5 = vec4(rock, 0.0);
+#endif
+`;
+  function surfaceStepMain(ops, first, last) {
+    let code = '';
+    for (let i = 0; i < ops.length; ) {
+      if (ops[i].land) {   // a run of land sections keeps the test that wraps them in main()
+        let j = i;
+        while (j < ops.length && ops[j].land) j++;
+        code += '  if (seaCov < 0.999) {\n' + ops.slice(i, j).map((o) => o.code).join('') + '  }\n';
+        i = j;
+      } else code += ops[i++].code;
+    }
+    return 'void main() {\n' + S_LOAD + (first ? '' : S_STATE_READ) + (ops.some((o) => o.id === 'shore') ? S_SEA_READ : '') + code + (last ? S_FINAL : S_STATE_WRITE) + '}\n';
+  }
+  const surfaceChainCache = new Map();
+
+  /** The surface bake as a chain of passes (see above). Returns { passes, geoLayers, stateLayers, defines } like
+   *  T.elevationChain; every pass under the compile budget of WS.core.shaderCost where a section allows it. */
+  T.surfaceChain = function (spec, featureCode, extraDefines = {}) {
+    const { source, defines } = T.surfaceSource(spec, featureCode);
+    const key = JSON.stringify([defines, extraDefines]) + '\u0000' + featureCode;
+    if (surfaceChainCache.has(key)) return surfaceChainCache.get(key);
+    const SC = WS.core.shaderCost;
+    const head = source.slice(0, source.indexOf('void main() {')) + SURF_CHAIN_IO;
+    const scratch = { ...defines, ...extraDefines, CHAIN_SCRATCH: true };
+    const last = { ...defines, ...extraDefines };
+    const ops = [...LAND_OPS, ...AFTER_OPS];
+    const params = 'SurfCtx c, Surface s, vec3 p, float h, float seaCov, float shoreMin, bool oceanOn, float warm, float riverWet, float M, float arid, float variation, vec3 rock, float forest, float cover, float rockMask, bool seaIce, Surface sea';
+    const probe = head + ops.map((op, i) => `void chainOp${i}(${params}) {\n${op.land ? '  if (seaCov < 0.999) {\n' + op.code + '  }\n' : op.code}}\n`).join('') + surfaceStepMain([], false, false);
+    const est = SC.estimate(SC.sourceOf(probe, scratch));
+    const overhead = est.tokens;
+    const budget = Math.round(SC.BUDGET.max * 0.7);
+    const steps = [];
+    let cur = [], size = overhead;
+    ops.forEach((op, i) => {
+      const c = est.inlined(`chainOp${i}`);
+      if (!c && cur.length) { cur.push(op); return; }   // a section this world does not compile (#ifdef) costs nothing
+      if (cur.length && size + c > budget) { steps.push(cur); cur = []; size = overhead; }
+      cur.push(op);
+      size += c;
+    });
+    if (cur.length) steps.push(cur);
+    const tag = extraDefines.TILED ? '-tiled' : '';
+    const passes = [
+      { id: 'surf-context', name: 'terra-surface-context' + tag, fs: head + S_CTX_MAIN, defines: scratch, writes: 'geo', layers: [0, 1, 2, 3, 4, 5] },
+      { id: 'surf-sea', name: 'terra-surface-sea' + tag, fs: head + S_SEA_MAIN, defines: scratch, writes: 'aux', layers: [0, 1, 2, 3], when: (u) => u.uOceanOn > 0.5 },
+      ...steps.map((s, k) => {
+        const isLast = k === steps.length - 1;
+        return {
+          id: `surf-step-${k}`, name: `terra-surface-${s.filter((o) => SC.preprocess(o.code, last).replace(/[\s{}]|if \(seaCov < 0\.999\)/g, '')).map((o) => o.id).join('-') || 'pass'}${tag}`,
+          fs: head + surfaceStepMain(s, k === 0, isLast), defines: isLast ? last : scratch,
+          writes: isLast ? 'final' : 'state', layers: isLast ? null : [0, 1, 2, 3, 4, 5],
+        };
+      }),
+    ];
+    const plan = { passes, geoLayers: 6, auxLayers: 4, stateLayers: 6, defines };
+    surfaceChainCache.set(key, plan);
+    return plan;
+  };
+
   T.paletteNames = function () { return Object.keys(T.defaultPalette()); };
 
   T.surfaceSource = function (spec, featureCode) {

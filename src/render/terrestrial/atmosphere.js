@@ -493,9 +493,9 @@ void main() {
       this.ctx = ctx;
       const glu = ctx.glu;
       this.programs = {
-        t: glu.screen(LUT_T, { name: 'terra-atmo-transmittance' }),
-        ms: glu.screen(LUT_MS, { name: 'terra-atmo-multiscatter' }),
-        sky: glu.screen(LUT_SKY, { name: 'terra-atmo-irradiance' }),
+        t: WS.core.Passes.screen(glu, LUT_T, { name: 'terra-atmo-transmittance' }),
+        ms: WS.core.Passes.screen(glu, LUT_MS, { name: 'terra-atmo-multiscatter' }),
+        sky: WS.core.Passes.screen(glu, LUT_SKY, { name: 'terra-atmo-irradiance' }),
       };
       const lut = (w, h) => glu.texture2D({ width: w, height: h, format: 'rgba16f' });
       this.textures = { t: lut(256, 64), ts: lut(256, 64), ms: lut(32, 32), sky: lut(64, 16) };
@@ -563,7 +563,7 @@ void main() {
      */
     renderShell(frame, { center = [0, 0, 0], radius = 1, steps = 24 } = {}) {
       if (!this.enabled || !this.ready()) return;
-      this.shell = this.shell || this.ctx.glu.screen(SHELL, { name: 'terra-atmo-shell' });
+      this.shell = this.shell || WS.core.Passes.screen(this.ctx.glu, SHELL, { name: 'terra-atmo-shell' });
       if (!this.shell.ready()) return;
       const glu = this.ctx.glu;
       glu.blend('transmit');

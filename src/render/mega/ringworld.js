@@ -1969,25 +1969,25 @@ void main() {
       const defs = { ATM_STEPS: this.q.atm };
       const glu = this.glu;
       this.prog = {
-        sea: glu.screen(SEA_FS, { name: 'rw-sea' }),
-        hydro: glu.screen(HEIGHT_FS, { defines: { HYDRO: true }, name: 'rw-hydro' }),
-        height: glu.screen(HEIGHT_FS, { name: 'rw-height' }),
-        patch: glu.screen(HEIGHT_FS, { defines: { PATCH: true }, name: 'rw-patch' }),
-        surface: glu.screen(SURFACE_FS, { name: 'rw-surface' }),
-        clouds: glu.screen(CLOUD_FS, { name: 'rw-clouds' }),
-        river: glu.program(RIVER_VS, RIVER_FS, { name: 'rw-river' }),
-        upsample: glu.screen(UPSAMPLE_FS, { name: 'rw-upsample' }),
-        far: glu.screen(RENDER_FS, { defines: defs, name: 'rw-render' }),
+        sea: WS.core.Passes.screen(glu, SEA_FS, { name: 'rw-sea' }),
+        hydro: WS.core.Passes.screen(glu, HEIGHT_FS, { defines: { HYDRO: true }, name: 'rw-hydro' }),
+        height: WS.core.Passes.screen(glu, HEIGHT_FS, { name: 'rw-height' }),
+        patch: WS.core.Passes.screen(glu, HEIGHT_FS, { defines: { PATCH: true }, name: 'rw-patch' }),
+        surface: WS.core.Passes.screen(glu, SURFACE_FS, { name: 'rw-surface' }),
+        clouds: WS.core.Passes.screen(glu, CLOUD_FS, { name: 'rw-clouds' }),
+        river: WS.core.Passes.program(glu, RIVER_VS, RIVER_FS, { name: 'rw-river' }),
+        upsample: WS.core.Passes.screen(glu, UPSAMPLE_FS, { name: 'rw-upsample' }),
+        far: WS.core.Passes.screen(glu, RENDER_FS, { defines: defs, name: 'rw-render' }),
         near: null,
       };
-      this.rwPlan = WS.core.Passes.ringworldPlan(this.ctx.quality, { safeMode: !!this.ctx.settings?.safeMode });
+      this.rwPlan = WS.core.Passes.ringworldPlan(this.ctx.quality);
       this.nearDegraded = false;
     }
 
     ensureNear(priority = 2) {
       if (!this.rwPlan.needNear || this.nearDegraded) return null;
       if (!this.prog.near) {
-        this.prog.near = this.glu.screenSchedule(RENDER_FS, {
+        this.prog.near = WS.core.Passes.screenSchedule(this.glu, RENDER_FS, {
           defines: { ATM_STEPS: this.q.atmNear, NEAR: true, MARCH_STEPS: this.q.march, CLOUD_STEPS: this.q.cloud, CORONA_REACH: '7.0' },
           name: 'rw-render-near', priority, heavy: true,
         });
@@ -1997,7 +1997,7 @@ void main() {
 
     async prepare() {
       const p = this.prog;
-      await this.glu.compileAll([p.sea, p.hydro, p.height, p.surface, p.clouds, p.river, p.upsample, p.far]);
+      await WS.core.Passes.ready(this.glu, [p.sea, p.hydro, p.height, p.surface, p.clouds, p.river, p.upsample, p.far]);
     }
 
     // ---------------------------------------------------------------------------------- derived parameters

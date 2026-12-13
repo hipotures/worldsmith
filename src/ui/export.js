@@ -656,8 +656,8 @@ void main() {
     const glu = app.engine.glu, gl = glu.gl;
     const tex = item.map.texture, mode = MODES[item.mode];
     const flat = !tex.cube;
-    const program = glu.screen(REPROJECT, { name: flat ? 'export-copy' : 'export-reproject', defines: { SOURCE_2D: flat } });
-    await glu.compileAll([program]);
+    const program = WS.core.Passes.screen(glu, REPROJECT, { name: flat ? 'export-copy' : 'export-reproject', defines: { SOURCE_2D: flat } });
+    await WS.core.Passes.ready(glu, [program]);
     let filter = 0, lod = 0;
     if (!flat) {
       const ratio = projection === 'equirect' ? (Math.PI * tex.width) / width : tex.width / width; // output pixel / source texel

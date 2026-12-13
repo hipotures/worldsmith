@@ -530,6 +530,150 @@ void clouds(vec3 p, CloudCtx c, inout CloudOut o) {}
     return { source: HEAD + body + T.cloudSystemSource(spec) + featureCode + MAIN, defines: { [`CLOUD_${style.toUpperCase()}`]: true } };
   };
 
+  // ------------------------------------------------------------------------------------- the clouds as a pass chain
+  // Like the elevation and the surface: with water clouds and several cloud systems this was one program far too large
+  // for slow shader compilers (Direct3D's FXC on Windows). A first pass warps the flow and reads the climate (and takes
+  // the screen derivatives there); then the sections of the water clouds, each cloud system and the features run in
+  // their order, as many per pass as the compile budget allows. The sections are cut from WATER and MAIN themselves at
+  // their comments, so the chain and the single program cannot drift apart.
+  const ccut = (text, from, to) => {
+    const a = text.indexOf(from), b = to ? text.indexOf(to, a + from.length) : text.length;
+    if (a < 0 || b < 0) throw new Error(`cloud chain: section marker not found: ${a < 0 ? from : to}`);
+    return text.slice(a, b);
+  };
+  const cswap = (text, from, to) => {
+    if (text.indexOf(from) < 0) throw new Error(`cloud chain: statement not found: ${from}`);
+    return text.replace(from, to);
+  };
+  const W_HEAD = 'void clouds(vec3 p, CloudCtx c, inout CloudOut o) {\n';
+  const W_END = '  o.low = low; o.high = high; o.storm = storm; o.top = top;';
+  const W_MARKS = [
+    ['trades', '  // ---------------- trade-wind cumulus fields'],
+    ['decks', '  // ---------------- marine stratocumulus decks'],
+    ['itcz', '  // ---------------- intertropical convergence'],
+    ['cyclones', '  // ---------------- mid-latitude cyclones'],
+    ['hurricanes', '  // ---------------- tropical cyclones'],
+    ['cirrus', '  // ---------------- cirrus'],
+    ['banding', '  // ---------------- zonal banding'],
+  ];
+  function waterOps() {
+    let base = ccut(WATER, W_HEAD, W_MARKS[0][1]).slice(W_HEAD.length);
+    // what later sections read lives at the top of every step: the base section assigns it instead of declaring it
+    for (const [a, b] of [
+      ['float lat = ', 'lat = '], ['vec3 q = c.q;', 'q = c.q;'], ['vec3 east, north; tangentFrame', 'tangentFrame'], ['float big = ', 'big = '],
+      ['float mid = ', 'mid = '], ['float fine = ', 'fine = '], ['float micro = ', 'micro = '], ['float tropicalBelt = ', 'tropicalBelt = '],
+      ['float cov = 0.45', 'cov = 0.45'], ['float low = strat', 'low = strat'], ['float top = 0.25', 'top = 0.25'], ['float storm = 0.0, high = 0.0;', 'storm = 0.0; high = 0.0;'],
+    ]) base = cswap(base, a, b);
+    const ops = [{ id: 'weather', code: base }];
+    W_MARKS.forEach(([id, mark], i) => ops.push({ id, code: ccut(WATER, mark, i + 1 < W_MARKS.length ? W_MARKS[i + 1][1] : W_END) }));
+    return ops.map((o) => Object.assign(o, { water: true }));
+  }
+  const CLOUD_CHAIN_IO = `
+uniform sampler2DArray uGeoS, uStateS;
+uniform ivec2 uStateOrigin;
+vec4 chainGeo(int l) { return texelFetch(uGeoS, ivec3(ivec2(gl_FragCoord.xy) - uStateOrigin, l), 0); }
+vec4 chainState(int l) { return texelFetch(uStateS, ivec3(ivec2(gl_FragCoord.xy) - uStateOrigin, l), 0); }
+#ifdef CHAIN_SCRATCH
+layout(location = 2) out vec4 oChain2;
+layout(location = 3) out vec4 oChain3;
+#endif
+`;
+  // the first pass: main() up to the climate of the point (the flow warp, its derivatives, the coarse fields)
+  const C_FLOW_MAIN = 'void main() {\n' + ccut(MAIN, '  vec3 p = cubeDir(uFace', '  CloudOut o; o.low = 0.0;') + `
+  oCloud = vec4(c.q, gFootScale);
+  oTint = vec4(c.h, c.land, c.temperature, c.moisture);
+}
+`;
+  const C_LOAD = `
+  vec3 p = cubeDir(uFace, BAKE_PIXEL / uFaceSize);
+  CloudCtx c;
+  c.p = p; c.lat = p.y; c.footprint = uFootprint;
+  vec4 G0 = chainGeo(0), G1 = chainGeo(1);
+  c.q = G0.xyz; gFootScale = G0.w;
+  c.h = G1.x; c.land = G1.y; c.temperature = G1.z; c.moisture = G1.w;
+  CloudOut o; o.low = 0.0; o.high = 0.0; o.storm = 0.0; o.top = 0.0;
+  float lat = degrees(asin(clamp(p.y, -1.0, 1.0)));
+  vec3 q = c.q, east, north; tangentFrame(p, east, north);
+  float cov = 0.0, big = 0.0, mid = 0.0, fine = 0.0, micro = 0.0, tropicalBelt = 0.0;
+  float low = 0.0, top = 0.0, storm = 0.0, high = 0.0;
+`;
+  const C_STATE_READ = `
+  {
+    vec4 S0 = chainState(0), S2 = chainState(2), S3 = chainState(3);
+    o.low = S0.x; o.high = S0.y; o.storm = S0.z; o.top = S0.w;
+    gTint = chainState(1);
+    cov = S2.x; big = S2.y; mid = S2.z; fine = S2.w; micro = S3.x; tropicalBelt = S3.y;
+    low = o.low; high = o.high; storm = o.storm; top = o.top;
+  }
+`;
+  const C_STATE_WRITE = `
+  oCloud = vec4(o.low, o.high, o.storm, o.top);
+  oTint = gTint;
+  oChain2 = vec4(cov, big, mid, fine);
+  oChain3 = vec4(micro, tropicalBelt, 0.0, 0.0);
+`;
+  const C_FINAL = ccut(MAIN, '  // invisible traces of cover are cut to zero', '}\n');
+  function cloudStepMain(ops, first, last) {
+    let code = '';
+    for (let i = 0; i < ops.length; ) {
+      if (ops[i].water) {   // a run of water sections keeps the test that wraps the call in main(), then stores its result
+        let j = i;
+        while (j < ops.length && ops[j].water) j++;
+        code += '  if (uCloudA.x > 0.0) {\n' + ops.slice(i, j).map((x) => x.code).join('') + '  }\n  o.low = low; o.high = high; o.storm = storm; o.top = top;\n';
+        i = j;
+      } else code += ops[i++].code;
+    }
+    return 'void main() {\n' + C_LOAD + (first ? '' : C_STATE_READ) + code + (last ? C_FINAL : C_STATE_WRITE) + '}\n';
+  }
+  const cloudChainCache = new Map();
+
+  /** The cloud bake as a chain of passes (see above): { passes, geoLayers, stateLayers } like T.elevationChain. */
+  T.cloudChain = function (spec, featureCode, extraDefines = {}) {
+    const { source, defines } = T.cloudSource(spec, featureCode);
+    const style = STYLES.includes(spec.clouds.style) ? spec.clouds.style : 'water';
+    const systems = T.resolveCloudSystems(spec).map((s) => s.name);
+    const key = JSON.stringify([defines, extraDefines, style, systems]) + '\u0000' + source;
+    if (cloudChainCache.has(key)) return cloudChainCache.get(key);
+    const SC = WS.core.shaderCost;
+    const head = source.slice(0, source.indexOf('void main() {')) + CLOUD_CHAIN_IO;
+    const scratch = { ...defines, ...extraDefines, CHAIN_SCRATCH: true };
+    const last = { ...defines, ...extraDefines };
+    const ops = [
+      ...(style === 'water' ? waterOps() : [{ id: 'style', code: '  if (uCloudA.x > 0.0) clouds(p, c, o);\n' }]),
+      { id: 'scale', code: ccut(MAIN, '#ifndef CLOUD_WATER', '  systemsClouds(p, c, o);') },
+      ...systems.map((name) => ({ id: name, code: `  sys_${name}(p, c, o);\n` })),
+      { id: 'features', code: '  featuresClouds(o, c);\n' },
+    ];
+    const params = 'vec3 p, CloudCtx c, CloudOut o, float lat, vec3 q, vec3 east, vec3 north, float cov, float big, float mid, float fine, float micro, float tropicalBelt, float low, float top, float storm, float high';
+    const probe = head + ops.map((op, i) => `void chainOp${i}(${params}) {\n${op.code}}\n`).join('') + cloudStepMain([], false, false);
+    const est = SC.estimate(SC.sourceOf(probe, scratch));
+    const budget = Math.round(SC.BUDGET.max * 0.7);
+    const steps = [];
+    let cur = [], size = est.tokens;
+    ops.forEach((op, i) => {
+      const c = est.inlined(`chainOp${i}`);
+      if (cur.length && size + c > budget) { steps.push(cur); cur = []; size = est.tokens; }
+      cur.push(op);
+      size += c;
+    });
+    if (cur.length) steps.push(cur);
+    const tag = extraDefines.TILED ? '-tiled' : '';
+    const passes = [
+      { id: 'cloud-flow', name: 'terra-clouds-flow' + tag, fs: head + C_FLOW_MAIN, defines: scratch, writes: 'geo', layers: [0, 1] },
+      ...steps.map((s, k) => {
+        const isLast = k === steps.length - 1;
+        return {
+          id: `cloud-step-${k}`, name: `terra-clouds-${s.map((o) => o.id).join('-')}${tag}`,
+          fs: head + cloudStepMain(s, k === 0, isLast), defines: isLast ? last : scratch,
+          writes: isLast ? 'final' : 'state', layers: isLast ? null : [0, 1, 2, 3],
+        };
+      }),
+    ];
+    const plan = { passes, geoLayers: 2, stateLayers: 4 };
+    cloudChainCache.set(key, plan);
+    return plan;
+  };
+
   T.cloudUniforms = function (spec, layout) {
     const c = spec.clouds, s = T.cloudStorms(spec, layout);
     const flow = FLOW[c.style] || FLOW.water;

@@ -1840,19 +1840,19 @@ void main() {
       const glu = this.glu, q = this.ctx.quality;
       const steps = { CORE_STEPS: Math.round(clamp(q.marchSteps * 0.68, 28, 224)), SHAFT_STEPS: Math.round(clamp(q.marchSteps * 0.31, 16, q.id === 'max' ? 96 : 48)) };
       this.p = {
-        bake: glu.screen(BRAIN_BAKE_FS, { name: 'loom-brain-bake' }),
-        planet: glu.screen(PLANET_FS, { name: 'loom-planet' }),
-        hull: glu.program(HULL_VS, HULL_FS, { name: 'loom-hull' }),
-        greeble: glu.program(GREEBLE_VS, GREEBLE_FS, { name: 'loom-greeble' }),
-        pod: glu.program(POD_VS, POD_FS, { name: 'loom-pod' }),
-        volume: glu.screen(VOLUME_FS, { name: 'loom-volume', defines: steps }),
-        composite: glu.screen(COMPOSITE_FS, { name: 'loom-composite' }),
-        tract: glu.program(TRACT_VS, TRACT_FS, { name: 'loom-tract' }),
-        synapse: glu.program(SYNAPSE_VS, GLOW_FS, { name: 'loom-synapse' }),
-        dendrite: glu.program(DENDRITE_VS, DENDRITE_FS, { name: 'loom-dendrite' }),
-        beam: glu.program(BEAM_VS, BEAM_FS, { name: 'loom-beam' }),
-        lamp: glu.program(LAMP_VS, GLOW_FS, { name: 'loom-lamp' }),
-        trail: glu.program(TRAIL_VS, TRAIL_FS, { name: 'loom-trail' }),
+        bake: WS.core.Passes.screen(glu, BRAIN_BAKE_FS, { name: 'loom-brain-bake' }),
+        planet: WS.core.Passes.screen(glu, PLANET_FS, { name: 'loom-planet' }),
+        hull: WS.core.Passes.program(glu, HULL_VS, HULL_FS, { name: 'loom-hull' }),
+        greeble: WS.core.Passes.program(glu, GREEBLE_VS, GREEBLE_FS, { name: 'loom-greeble' }),
+        pod: WS.core.Passes.program(glu, POD_VS, POD_FS, { name: 'loom-pod' }),
+        volume: WS.core.Passes.screen(glu, VOLUME_FS, { name: 'loom-volume', defines: steps }),
+        composite: WS.core.Passes.screen(glu, COMPOSITE_FS, { name: 'loom-composite' }),
+        tract: WS.core.Passes.program(glu, TRACT_VS, TRACT_FS, { name: 'loom-tract' }),
+        synapse: WS.core.Passes.program(glu, SYNAPSE_VS, GLOW_FS, { name: 'loom-synapse' }),
+        dendrite: WS.core.Passes.program(glu, DENDRITE_VS, DENDRITE_FS, { name: 'loom-dendrite' }),
+        beam: WS.core.Passes.program(glu, BEAM_VS, BEAM_FS, { name: 'loom-beam' }),
+        lamp: WS.core.Passes.program(glu, LAMP_VS, GLOW_FS, { name: 'loom-lamp' }),
+        trail: WS.core.Passes.program(glu, TRAIL_VS, TRAIL_FS, { name: 'loom-trail' }),
       };
       return Object.values(this.p);
     }
@@ -2212,7 +2212,7 @@ void main() {
       const inst = new Loom(ctx, spec);
       const programs = inst.programs();
       try {
-        await ctx.glu.compileAll(programs);
+        await WS.core.Passes.ready(ctx.glu, programs);
         inst.build();
         inst.bake();
       } catch (e) {

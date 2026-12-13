@@ -22,6 +22,17 @@ dependencies**, classic `<script>` files sharing the `window.WS` namespace so it
   compiles big loops slowly — prefer `#define` shader variants over giant runtime branches and use `uZero` (`for (int i = uZero; i < N; i++)`) on nested non-array loops to prevent FXC unrolling blowups.
 * **Automated render passes manager** (`WS.core.Passes`, `src/core/passes.js`): pure plan builders (`terrestrialPlan`, `cosmosSkyPlan`, `ringworldPlan`) + `Manager` that schedules minimal `#define` shader variants via `glu.screenSchedule`, promotes ready programs without black frames, and degrades optional passes (e.g. close-up detail, aurora) to fallbacks on compile error or timeout. A timeout only stops waiting: the driver keeps compiling, so heavy optional variants (close-up) are scheduled only when needed (camera near), never eagerly.
 * **Cross-platform shader check**: `node tools/shader-check.mjs` compiles and links all representative terrestrial and sky shader variants in headless Chrome/Edge.
+* **Slow shader compilers** (`glu.slowCompiler`: Direct3D, which every browser on Windows uses, and software renderers;
+  `?passes=split|single` overrides). FXC inlines every call and its time grows far faster than the code: ~2 s for 20k
+  tokens of inlined size, minutes for 60k. For these compilers the terrain bake (elevation, surface, clouds) runs as
+  **pass chains** (`WS.core.Passes.Chain`: per tile, float32 scratch arrays carry the context and the running state from
+  pass to pass) and the noise corners are a loop (`#define NOISE_LOOP`). Other GPUs compile the single programs with the
+  written-out noise, so their output is unchanged to the bit. The chains are cut from the single shaders at their section
+  comments (`T.elevationChain`, `T.surfaceChain`, `T.cloudChain`), so keep those comments when editing.
+* **Size budget** (`src/core/shader-cost.js`, `test/shader-budget.test.mjs`): every chain pass must stay under
+  `shaderCost.BUDGET.max` inlined tokens; the few programs still over it are listed there with a ceiling.
+* **Bit-exactness** (`node tools/bake-diff.mjs`): bakes worlds with `HEAD` and with the working tree and compares every
+  map texel. `--current-query passes=split` compares the slow-compiler path against the single programs.
 
 ## 1. Core APIs
 

@@ -302,30 +302,13 @@
     return p;
   }
 
-  function safeModeUrl() {
-    try {
-      const u = new URL(location.href);
-      u.searchParams.set('safe', '1');
-      u.searchParams.set('q', 'low');
-      u.searchParams.set('skykind', 'classic');
-      return u.href;
-    } catch { return '?safe=1&q=low&skykind=classic'; }
-  }
-
-  function fail(msg, title = 'Worldsmith could not start.', { showSafeLink = false } = {}) {
+  function fail(msg, title = 'Worldsmith could not start.') {
     window.__ws.fatal = msg;
     const d = document.createElement('div');
     d.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;align-content:center;gap:14px;color:#f4b6a8;font:15px system-ui;padding:32px;text-align:center;white-space:pre-wrap;background:rgba(0,0,0,0.85);z-index:99';
     const text = document.createElement('div');
     text.textContent = title + '\n' + msg;
     d.appendChild(text);
-    if (showSafeLink) {
-      const a = document.createElement('a');
-      a.href = safeModeUrl();
-      a.textContent = 'Reload in Safe Mode';
-      a.style.cssText = 'display:inline-block;padding:8px 16px;border:1px solid #f4b6a8;border-radius:6px;color:#fff;text-decoration:none;font-size:14px';
-      d.appendChild(a);
-    }
     document.body.appendChild(d);
   }
 
@@ -333,17 +316,15 @@
     const p = params();
     const canvas = document.getElementById('view');
     const shot = p.get('shot') === '1';
-    const safe = p.get('safe') === '1';
     const num = (k) => (p.has(k) && p.get(k) !== '' && Number.isFinite(+p.get(k)) ? +p.get(k) : undefined);
     let engine;
     try {
-      engine = new WS.render.Engine(canvas, { quality: p.get('q') || (safe ? 'low' : 'high'), safeMode: safe });
-    } catch (e) { WS.reportError('startup', e); fail(String(e.message || e), 'Worldsmith could not start.', { showSafeLink: true }); return; }
-    let autoSafe = false;
-    if (engine.glu.software && !p.get('q') && !safe) {
+      engine = new WS.render.Engine(canvas, { quality: p.get('q') || 'high' });
+    } catch (e) { WS.reportError('startup', e); fail(String(e.message || e), 'Worldsmith could not start.'); return; }
+    let autoLow = false;   // a software renderer starts at Low quality
+    if (engine.glu.software && !p.get('q')) {
       engine.setQuality('low');
-      engine.settings.safeMode = true;
-      autoSafe = true;
+      autoLow = true;
     }
     const app = new App(engine);
     WS.app = app;
@@ -373,7 +354,7 @@
       if (Object.keys(view).length) engine.camera.place(view);
     });
     engine.on('settled', () => { window.__ws.ready = true; });
-    engine.on('error', (e, phase) => { if (phase === 'context') fail(e.message, 'Worldsmith stopped drawing.', { showSafeLink: true }); });
+    engine.on('error', (e, phase) => { if (phase === 'context') fail(e.message, 'Worldsmith stopped drawing.'); });
     engine.on('loading', () => { window.__ws.ready = false; });
 
     let overrides = {};
@@ -388,9 +369,9 @@
     if (Object.keys(skyOver).length) overrides = WS.gen.deepMerge(overrides, { sky: skyOver });
     if (!shot && p.get('ui') !== '0' && WS.ui.init) {
       try { WS.ui.init(app); } catch (e) { WS.reportError('ui', e); }
-      if (autoSafe) {
+      if (autoLow) {
         WS.ui?.instance?.toast?.({
-          title: 'Safe Mode enabled',
+          title: 'Software graphics',
           message: `Software graphics detected (${engine.glu.rendererName || 'software renderer'}). Running at Low quality; enable hardware acceleration for full detail.`,
           timeout: 9000,
           key: 'software-gl',

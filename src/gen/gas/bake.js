@@ -879,9 +879,9 @@ void main() {
       this.disposed = false;
       const glu = this.glu;
       this.programs = {
-        velocity: glu.screen(VELOCITY_FS, { name: 'gas-velocity' }),
-        color: glu.screen(COLOR_FS, { name: 'gas-color' }),
-        warp: glu.screen(WARP_FS, { name: 'gas-warp' }),
+        velocity: WS.core.Passes.screen(glu, VELOCITY_FS, { name: 'gas-velocity' }),
+        color: WS.core.Passes.screen(glu, COLOR_FS, { name: 'gas-color' }),
+        warp: WS.core.Passes.screen(glu, WARP_FS, { name: 'gas-warp' }),
       };
       const tables = buildTables(spec);
       const vort = buildVortices(spec);

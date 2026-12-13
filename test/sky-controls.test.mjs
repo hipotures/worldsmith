@@ -59,7 +59,7 @@ test('the kind select reads the vistas when the panel is built, in order, and de
   const spec = WS.gen.createSpec('terran', 3);
   const base = group(spec);
   const ids = K.KINDS.map((k) => k.id);   // the vistas of the project (the test adds two more of its own below and removes them again)
-  same(byPath(base, 'sky.kind').options.map((o) => o[0]), ['auto', ...ids, 'classic'], 'the vistas of the project, between automatic and classic');
+  same(byPath(base, 'sky.kind').options.map((o) => o[0]), ['auto', 'cosmos', ...ids, 'classic'], 'the default, the cosmos sky, the vistas of the project, then classic');
   assert.equal(CT.value(spec, byPath(base, 'sky.kind')), 'auto', 'a spec with no sky.kind is automatic');
   // two vistas that appear after the file was loaded: the select is built from the live array
   const added = [{ id: 'fake-vista', label: 'Fake vista' }, { id: 'other-vista' }];
@@ -67,16 +67,17 @@ test('the kind select reads the vistas when the panel is built, in order, and de
   try {
     const g = group(spec);
     same(byPath(g, 'sky.kind').options, [
-      ['auto', 'Automatic (from the world)'],
+      ['auto', 'Default (classic sky)'],
+      ['cosmos', "Cosmos (the world's own vista)"],
       ...K.KINDS.slice(0, ids.length).map((k) => [k.id, k.label || k.id]),
       ['fake-vista', 'Fake vista'],
       ['other-vista', 'other-vista'],
-      ['classic', 'Classic sky (the old one)'],
+      ['classic', 'Classic sky'],
     ]);
   } finally {
     for (const kind of added) K.KINDS.splice(K.KINDS.indexOf(kind), 1);
   }
-  same(byPath(group(spec), 'sky.kind').options.map((o) => o[0]), ['auto', ...ids, 'classic'], 'the test tidied up after itself');
+  same(byPath(group(spec), 'sky.kind').options.map((o) => o[0]), ['auto', 'cosmos', ...ids, 'classic'], 'the test tidied up after itself');
 });
 
 test('the cosmos-only controls follow WS.gen.sky.mode: classic hides them, cosmos shows them', () => {
