@@ -239,7 +239,7 @@ void main() {
   class Rings {
     constructor(ctx, params) {
       this.ctx = ctx;
-      this.program = ctx.glu.screen(FS, { name: 'terra-rings' });
+      this.program = null;
       this.key = '';
       this.colourTex = null; this.auxTex = null;
       this.params = null;
@@ -248,6 +248,11 @@ void main() {
     /** (re)build the radial textures when the profile parameters change */
     setParams(params) {
       this.params = params;
+      if (!params?.enabled) return;
+      if (!this.program) {
+        const glu = this.ctx.glu;
+        this.program = glu.screenSchedule ? glu.screenSchedule(FS, { name: 'terra-rings', priority: 1 }) : glu.screen(FS, { name: 'terra-rings' });
+      }
       const key = JSON.stringify([params.seed, params.style, params.color, params.color2, params.dust, params.brightness]);
       if (key === this.key) return;
       this.key = key;
@@ -269,7 +274,7 @@ void main() {
       if (!this.enabled) return { uRingGeom: [1.5, 2.5, 0, 0.001] };
       return { uRingAux: this.auxTex, uRingGeom: [p.inner, p.outer, p.opacity, (p.outer - p.inner) / N] };
     }
-    ready() { return this.program.ready(); }
+    ready() { return !this.params?.enabled || (!!this.program && this.program.ready()); }
     /** half: -1 draws the part behind the planet, +1 the part in front.  extra: sun/shine/occluder uniforms */
     render(frame, half, extra) {
       if (!this.enabled || !this.ready()) return;

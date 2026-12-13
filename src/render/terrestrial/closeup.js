@@ -88,10 +88,11 @@ vec3 cSeed(uint salt) {
 }
 
 // x cos(phase), y sin(phase) of waves (one per cell) advancing along dir; amplitude normalised
+#if !defined(CLOSE_KIND) || CLOSE_KIND != 1
 vec2 cPhasor(vec3 p, vec3 dir, uint seed) {
   vec3 q = p - 0.5, i = floor(q), f = q - i, u = f * f * (3.0 - 2.0 * f);
   vec2 acc = vec2(0.0);
-  for (int c = 0; c < 8; c++) {
+  for (int c = uZero; c < 8; c++) {
     vec3 o = vec3(c & 1, (c >> 1) & 1, c >> 2), k = mix(1.0 - u, u, o);
     vec3 jit = hash3(ivec3(i + o), seed);
     float ph = dot(f - o - (jit - 0.5) * 0.9, dir) * 6.2831853;
@@ -99,11 +100,12 @@ vec2 cPhasor(vec3 p, vec3 dir, uint seed) {
   }
   return acc / sqrt(dot(acc, acc) + 0.012);
 }
+#endif
 
 // fbm of the 3D noise texture: x value (about +-0.6), yzw gradient per unit of p.  c: lattice units per pixel
 vec4 cFbm(vec3 p, float c, int oct) {
   vec4 s = vec4(0.0); float a = 0.55, m = 1.0; mat3 R = mat3(1.0);
-  for (int i = 0; i < oct; i++) {
+  for (int i = uZero; i < oct; i++) {
     if (i >= uCloseOct) break;
     float w = 1.0 - smoothstep(0.28, 0.65, c * m);
     if (w <= 0.0) break;
@@ -114,6 +116,7 @@ vec4 cFbm(vec3 p, float c, int oct) {
   return s;
 }
 
+#if !defined(CLOSE_KIND) || CLOSE_KIND == 0 || CLOSE_KIND == 3
 struct Ero { vec3 slope; float h; float valley; float ridge; float main; float hc; float crest; };
 // fall: downhill direction (tangent).  Sharp V valleys, rounded crests; finer gullies drain into coarser ones.
 Ero cErosion(vec3 n, float fp, vec3 fall, float base, float branch, uint seed, int oct) {
@@ -121,7 +124,7 @@ Ero cErosion(vec3 n, float fp, vec3 fall, float base, float branch, uint seed, i
   vec3 bend = noise3d(n * base * 0.45 + 3.7, fp * base * 0.45).yzw * 0.16;
   float f = base, a = 1.0;
   vec3 d = normalize(cTan(fall, n) + 1e-6);
-  for (int k = 0; k < 5; k++) {
+  for (int k = uZero; k < 5; k++) {
     if (k >= uCloseOct || k >= oct) break;
     float c = fp * f, w = cAA(c);
     if (w <= 0.0) break;
@@ -147,14 +150,16 @@ Ero cErosion(vec3 n, float fp, vec3 fall, float base, float branch, uint seed, i
   e.valley = saturate(e.valley); e.ridge = saturate(e.ridge);
   return e;
 }
+#endif
 
 // ------------------------------------------------------------------------------------------------ airless regolith
+#if !defined(CLOSE_KIND) || CLOSE_KIND == 1
 // young craters with bright blankets and thin rays, small bright fresh pits, wrinkle ridges, rilles, hummocks
 void cRayCraters(vec3 n, float freq, float keep, float fp, uint seed, float youth, inout float bright, inout float dark, inout vec3 slope) {
   float c = fp * freq, w = 1.0 - smoothstep(0.1, 0.3, c);
   if (w <= 0.0) return;
   vec3 x = n * freq; ivec3 base = ivec3(floor(x - 0.5));
-  for (int k = 0; k < 8; k++) {
+  for (int k = uZero; k < 8; k++) {
     ivec3 cell = base + ivec3(k & 1, (k >> 1) & 1, k >> 2);
     vec3 h = hash3(cell, seed);
     if (h.x > keep) continue;
@@ -211,7 +216,7 @@ void closeAirless(vec3 n, vec3 qd, float fp, float k, vec3 regionC, inout vec3 a
     // the largest class gets a gently warped outline so it never reads as a stamped disc
     vec3 wq = normalize(n + cTan(noise3d(n * 230.0 + 7.0 + seedOff, fp * 230.0).yzw, n) * 0.00022);
     vec3 big = vec3(0.0);
-    for (int ci = 0; ci < 3; ci++) {
+    for (int ci = uZero; ci < 3; ci++) {
       if (ci >= uCloseCraters) break;
       float freq = ci == 0 ? 47.0 : (ci == 1 ? 118.0 : 205.0);
       float keep = ci == 0 ? 0.09 : (ci == 1 ? 0.11 : 0.15);
@@ -224,7 +229,7 @@ void closeAirless(vec3 n, vec3 qd, float fp, float k, vec3 regionC, inout vec3 a
     albedo *= 1.0 + clamp(br, 0.0, 1.0) * 0.3 * k + clamp(dp, -0.5, 0.15) * 0.14 * k;
   }
   craterVis = mix(vis0, craterVis, k);     // soften the cast shadows while the layer is barely on
-  for (int ri = 0; ri < 3; ri++) {
+  for (int ri = uZero; ri < 3; ri++) {
     if (ri >= uCloseRayCraters) break;
     float freq = ri == 0 ? 38.0 : (ri == 1 ? 105.0 : 290.0);
     float keep = ri == 0 ? 0.2 : (ri == 1 ? 0.28 : 0.32);
@@ -265,8 +270,10 @@ void closeAirless(vec3 n, vec3 qd, float fp, float k, vec3 regionC, inout vec3 a
     }
   }
 }
+#endif
 
 // ------------------------------------------------------------------------------------------------- wind and dunes
+#if !defined(CLOSE_KIND) || CLOSE_KIND == 0 || CLOSE_KIND == 3
 // prevailing wind (direction it blows to): zonal bands, meanders, and a flow that bends around rising ground
 vec3 cWind(vec3 n, vec3 down, float fp) {
   vec3 so = cSeed(701u);
@@ -292,11 +299,13 @@ vec3 cTrain(vec3 n, float fp, vec3 warp, float f, vec3 dir, float cyc, float ske
   float H = pow(hh, sharp);
   return vec3(H, sharp * H / hh * dh, fp * f * cyc);
 }
+#endif
 
+#if !defined(CLOSE_KIND) || CLOSE_KIND == 0
 // isolated crescent dunes on thin sand: a windward dome with the slip face bitten out of its lee, horns downwind
 void cBarchans(vec3 n, float fp, vec3 wind, float freq, float keep, uint seed, inout float H, inout float face, inout vec3 slope) {
   vec3 x = n * freq; ivec3 base = ivec3(floor(x - 0.5));
-  for (int k = 0; k < 8; k++) {
+  for (int k = uZero; k < 8; k++) {
     ivec3 cell = base + ivec3(k & 1, (k >> 1) & 1, k >> 2);
     vec3 h = hash3(cell, seed);
     if (h.x > keep) continue;
@@ -388,7 +397,7 @@ void cDunes(vec3 n, float fp, float k, float km, vec3 down, float steep, float e
       if (star > 0.01) {
         // star dunes where the wind has no single heading: three trains pile into pyramids
         float sum = 0.0; vec3 gs = vec3(0.0); float cp = 0.0;
-        for (int i = 0; i < 3; i++) {
+        for (int i = uZero; i < 3; i++) {
           vec3 d = normalize(wind * cos(float(i) * 2.094) + side * sin(float(i) * 2.094));
           vec3 a = cTrain(n, fp, warp * 0.5, f * 0.6, d, cyc * 0.75, 0.0, 1.5, seed + 313u + uint(i) * 5u);
           sum += a.x; gs += d * a.y; cp = a.z;
@@ -442,7 +451,9 @@ float cRelief(vec3 qd, float texels) {
            + textureLod(uHeight, normalize(qd + b * r), lod).r + textureLod(uHeight, normalize(qd - b * r), lod).r;
   return clamp((h0 - hr * 0.25) * uCloseGeo.x / r / 0.07, -1.0, 1.0);
 }
+#endif
 
+#if !defined(CLOSE_KIND) || CLOSE_KIND == 0 || CLOSE_KIND == 2
 // crisp the baked maps at the scale of a few texels: data driven, so it cannot shimmer more than they do
 void cCrisp(vec3 n, vec3 qd, float fp, float tone, float relief, inout vec3 albedo, inout vec3 slope) {
   float lod = max(log2(fp / uTerrain.w), 0.0);
@@ -452,8 +463,10 @@ void cCrisp(vec3 n, vec3 qd, float fp, float tone, float relief, inout vec3 albe
   vec3 fine = textureLod(uNormalMap, qd, lod).xyz, wide = textureLod(uNormalMap, qd, lod + 2.0).xyz;
   slope += cTan((fine - wide) * 2.0, n) * uTerrain.y * relief;
 }
+#endif
 
 // ------------------------------------------------------------------------------------------------------- ice shells
+#if !defined(CLOSE_KIND) || CLOSE_KIND == 2
 void closeIce(vec3 n, float fp, float k, float km, inout vec3 albedo, inout vec3 slope, inout float shade) {
   float K = max(k, km);
   if (K <= 0.001) return;
@@ -467,7 +480,7 @@ void closeIce(vec3 n, float fp, float k, float km, inout vec3 albedo, inout vec3
   float chaos = cStep(0.34, cf, 0.015 + fp * 60.0);
   // ridged plains: crossing families of fine double ridges; each family covers its own patches
   float covered = 0.0;
-  for (int j = 0; j < 4; j++) {
+  for (int j = uZero; j < 4; j++) {
     int i = 3 - j;                                                                // the finer family claims the ground
     float f = i == 0 ? 52.0 : (i == 1 ? 120.0 : (i == 2 ? 270.0 : 640.0));
     float c = fp * f * 1.6, w = cAA(c * 1.5);
@@ -490,7 +503,7 @@ void closeIce(vec3 n, float fp, float k, float km, inout vec3 albedo, inout vec3
     albedo *= 1.0 + h * (i == 2 ? 0.045 : 0.065) * a;
   }
   // long fractures cut straight across everything: arcs about a few axes, only parts of each present
-  for (int j = 0; j < 4; j++) {
+  for (int j = uZero; j < 4; j++) {
     float f = j == 0 ? 90.0 : (j == 1 ? 170.0 : (j == 2 ? 390.0 : 900.0));
     float c = fp * f, w = (1.0 - smoothstep(0.12, 0.34, c)) * (j < 2 ? K : k);
     if (w <= 0.0) continue;
@@ -540,8 +553,10 @@ void closeIce(vec3 n, float fp, float k, float km, inout vec3 albedo, inout vec3
     slope -= cTan(v.yzw, n) * 0.022 * w * k;
   }
 }
+#endif
 
 // --------------------------------------------------------------------------------------------------------- volcanic
+#if !defined(CLOSE_KIND) || CLOSE_KIND == 3
 void closeVolcanic(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, inout vec3 albedo, inout vec3 slope,
                    inout float shade, inout vec3 glow) {
   float K = max(k, km);
@@ -557,7 +572,7 @@ void closeVolcanic(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope
   float heat = saturate(dot(wideGlow, vec3(0.6)));
   // lava flow units, three generations: lobate fronts, raised margins, each its own tone
   float young = 0.0;
-  for (int g = 0; g < 3; g++) {
+  for (int g = uZero; g < 3; g++) {
     float f = g == 0 ? 34.0 : (g == 1 ? 78.0 : 175.0), c = fp * f;
     float w = (1.0 - smoothstep(0.2, 0.5, c)) * (g < 2 ? K : k);
     if (w <= 0.0) continue;
@@ -598,7 +613,7 @@ void closeVolcanic(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope
     float w = (1.0 - smoothstep(0.1, 0.26, c)) * K * cluster;
     if (w > 0.004) {
       vec3 x = n * f; ivec3 base = ivec3(floor(x - 0.5));
-      for (int i = 0; i < 8; i++) {
+      for (int i = uZero; i < 8; i++) {
         ivec3 cell = base + ivec3(i & 1, (i >> 1) & 1, i >> 2);
         vec3 h = hash3(cell, seed + 51u);
         if (h.x > 0.3) continue;
@@ -656,6 +671,7 @@ void closeVolcanic(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope
     slope -= cTan(v.yzw, n) * 0.035 * w * k;
   }
 }
+#endif
 
 // ------------------------------------------------------------------------------------------- weathered, living land
 void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, float rawH, vec3 sunL, float sand, float rough,
@@ -665,6 +681,22 @@ void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, floa
   k *= land; km *= land;
   float K = max(k, km);
   if (K <= 0.001) return;
+#if defined(CLOSE_KIND) && CLOSE_KIND == 2
+  if (km > 0.0) cCrisp(n, qd, fp, 0.5 * km, 0.5 * km, albedo, detSlope);
+  closeIce(n, fp, k, km, albedo, detSlope, shade);
+  return;
+#elif defined(CLOSE_KIND) && CLOSE_KIND == 3
+  closeVolcanic(n, qd, fp, k, km, bakedSlope, albedo, detSlope, shade, glow);
+  return;
+#elif defined(CLOSE_KIND) && CLOSE_KIND == 1
+  if (k <= 0.001) return;
+  vec3 regionC = textureLod(uAlbedo, qd, 3.5).rgb;
+  vec3 sl = vec3(0.0);
+  closeAirless(n, qd, fp, k * (1.0 - ice), regionC, albedo, sl);
+  detSlope += sl;
+  return;
+#else
+#ifndef CLOSE_KIND
   if (uCloseKind == 2) { if (km > 0.0) cCrisp(n, qd, fp, 0.5 * km, 0.5 * km, albedo, detSlope); closeIce(n, fp, k, km, albedo, detSlope, shade); return; }
   if (uCloseKind == 3) { closeVolcanic(n, qd, fp, k, km, bakedSlope, albedo, detSlope, shade, glow); return; }
   if (uCloseKind == 1) {
@@ -676,6 +708,7 @@ void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, floa
     detSlope += sl;
     return;
   }
+#endif
   // geology-coloured rock has no litho layer (uCloseR2.z = 0): keep its baked red/cream micro contrast gentle
   float geo = 1.0 - uCloseR2.z;
   // honeycomb crackle and uniform grain read as noise at 1.35-1.8 radii: damp them with footprint
@@ -747,6 +780,7 @@ void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, floa
 
   // ------------------------------------------------------------------------------------ colour from rock and drainage
   float exposed = 0.0;
+#if !defined(CLOSE_KIND) || defined(CLOSE_LITHO)
   if (uCloseR2.z > 0.5) {
     float rel = cRelief(qd, 6.0);
     float firm = (1.0 - erg) * (1.0 - ice) * (1.0 - water);
@@ -808,6 +842,7 @@ void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, floa
       slope += normalize(cross(n, fd)) * stripe * 0.008 * apron * K;
     }
   }
+#endif
 
   // ----------------------------------------------------------------------------------------------- mesas and strata
   float capTop = 0.0;
@@ -877,10 +912,12 @@ void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, floa
     if (uCloseR2.z > 0.5) wash *= min(1.0, cLum(albedo) * 1.45 / max(cLum(wash), 1e-3));
     // where the geology bake has a drainage network, the new washes and trunks follow it instead of their own noise
     float network = smoothstep(-0.08, 0.2, noise3(n * 52.0 + 19.0, fp * 52.0) + rocky * 0.16 + steep * 0.3);
+#ifdef GEOLOGY
     if (uWashes > 0.0) {
       float drain = textureLod(uDrainMap, qd, 1.5).r;
       network = smoothstep(0.06, 0.36, drain + rocky * 0.03 + steep * 0.05);
     }
+#endif
     float plain = mix(0.2, 1.0, smoothstep(0.02, 0.16, steep));      // washes stay faint on level ground
     albedo = mix(albedo, wash, line * network * dw * (1.0 - steep) * mix(0.55, 0.28, sand) * plain);
     albedo *= 1.0 - e.valley * dw * steep * 0.2;
@@ -925,7 +962,9 @@ void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, floa
     float fields = noise3(n * 12.0 + swirl * 0.06 + 131.0 + so, fp * 12.0) + 0.35 * noise3(n * 31.0 + 17.0 + so, fp * 31.0);
     reach *= smoothstep(-0.02, 0.14, fields - (0.42 - 0.75 * uCloseDunes.x)) * smoothstep(0.0, 0.2, uCloseDunes.x);
     if (reach > 0.02) cDunes(n, fp, k * dry, km * dry, cTan(nmR, n), steep, reach, H.x, seed, swirl, albedo, slope, shade);
-  } else if (erg * dry * k > 0.01 * k && k > 0.0) {
+  }
+#ifdef CLOSE_R1_DUNES
+  else if (erg * dry * k > 0.01 * k && k > 0.0) {
     float w = erg * dry * k;
     vec3 east = normalize(vec3(n.z, 0.0, -n.x) + 1e-5), north = cross(n, east);
     float turn = noise3(n * 3.5 + 5.0, fp * 3.5) * 0.9;
@@ -961,6 +1000,7 @@ void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, floa
       albedo *= 1.0 + s.x * 0.09 * a * w;
     }
   }
+#endif
 
   // ----------------------------------------------------------------------------------------------------- vegetation
   if (vegW > 0.02 && k > 0.0) {
@@ -1071,6 +1111,7 @@ void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, floa
     }
   }
   detSlope += slope;
+#endif
 }
 `;
 })();

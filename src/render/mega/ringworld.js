@@ -1978,8 +1978,21 @@ void main() {
         river: glu.program(RIVER_VS, RIVER_FS, { name: 'rw-river' }),
         upsample: glu.screen(UPSAMPLE_FS, { name: 'rw-upsample' }),
         far: glu.screen(RENDER_FS, { defines: defs, name: 'rw-render' }),
-        near: glu.screen(RENDER_FS, { defines: { ATM_STEPS: this.q.atmNear, NEAR: true, MARCH_STEPS: this.q.march, CLOUD_STEPS: this.q.cloud, CORONA_REACH: '7.0' }, name: 'rw-render-near' }),
+        near: null,
       };
+      this.rwPlan = WS.core.Passes.ringworldPlan(this.ctx.quality, { safeMode: !!this.ctx.settings?.safeMode });
+      this.nearDegraded = false;
+    }
+
+    ensureNear(priority = 2) {
+      if (!this.rwPlan.needNear || this.nearDegraded) return null;
+      if (!this.prog.near) {
+        this.prog.near = this.glu.screenSchedule(RENDER_FS, {
+          defines: { ATM_STEPS: this.q.atmNear, NEAR: true, MARCH_STEPS: this.q.march, CLOUD_STEPS: this.q.cloud, CORONA_REACH: '7.0' },
+          name: 'rw-render-near', priority, heavy: true,
+        });
+      }
+      return this.prog.near;
     }
 
     async prepare() {
@@ -2078,6 +2091,10 @@ void main() {
     // ------------------------------------------------------------------------------------------ pipeline
     update() {
       if (this.disposed) return;
+      if (this.ready && this.rwPlan.needNear && !this.prog.near) {
+        const dist = this.ctx.engine?.camera?.state?.distance ?? 10;
+        this.ensureNear(dist < 2.15 ? 0 : 2);
+      }
       const glu = this.glu;
       if (this.stage === 'sea' && this.flags.sea) {
         const [w, h] = this.size.sea;
@@ -2151,7 +2168,7 @@ void main() {
       }
       this.progress = this.complete ? 1 : Math.max(this.progress, this.estimateProgress());
       // switch to the ground-level program as soon as it finished compiling in the background
-      if (!this.nearSeen && this.prog.near.ready()) { this.nearSeen = true; this.needsRedraw = true; }
+      if (!this.nearSeen && this.prog.near && this.prog.near.ready()) { this.nearSeen = true; this.needsRedraw = true; }
     }
 
     estimateProgress() {
@@ -2297,7 +2314,12 @@ void main() {
 
     // ------------------------------------------------------------------------------------------- family API
     isReady() { return this.ready && this.prog.far.ready(); }
-    isComplete() { return this.complete && !this.patchBusy && this.prog.near.ready(); }
+    isComplete() {
+      const dist = this.ctx.engine?.camera?.state?.distance ?? 10;
+      if (dist < 2.15 && this.rwPlan.needNear && !this.prog.near) this.ensureNear(0);
+      const nearReady = !this.rwPlan.needNear || dist >= 2.15 || this.nearDegraded || (!!this.prog.near && this.prog.near.ready());
+      return this.complete && !this.patchBusy && nearReady;
+    }
 
     rotation(time) {
       const d = this.spec.display;
@@ -2470,7 +2492,8 @@ void main() {
       const camAlt = 1 - Math.hypot(camO[0], camO[2]);
       // the ground-level program: only from between the walls and low enough for relief to matter
       const inside = camAlt > -0.001 && camAlt < 0.13 && Math.abs(camO[1]) < this.W2;
-      const near = inside && this.flags.patch && this.patchU && this.prog.near.ready();
+      if (inside && this.rwPlan.needNear && !this.prog.near) this.ensureNear(0);
+      const near = inside && this.flags.patch && this.patchU && !!this.prog.near && this.prog.near.ready();
       const nearBlend = near ? smoothstep(0.13, 0.055, camAlt) * (1 - smoothstep(this.W2 * 0.8, this.W2, Math.abs(camO[1]))) : 0;
       const prog = near ? this.prog.near : this.prog.far;
       const sh = this.shadowParams(time);

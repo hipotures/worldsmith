@@ -55,7 +55,14 @@
   const WS = window.WS;
 
   WS.glsl.skystars = `
+#ifdef HAS_LENS
 #include "skylens"
+#else
+const float uLensKind = 0.0;
+const vec3 uLensPos = vec3(0.0);
+const vec4 uLensA = vec4(0.0);
+vec3 skyLensDir(vec3 d, out float mag) { mag = 1.0; return d; }
+#endif
 const float PI4 = 0.78539816339744831;
 vec3 faceDir(int f, vec2 uv) { return cubeDir(f, tan(uv * PI4) * 0.5 + 0.5); }
 // equi-angular cube coordinates in [-1,1] (nearly uniform solid angle per cell)

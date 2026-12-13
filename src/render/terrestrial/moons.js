@@ -47,7 +47,7 @@ void craters(vec3 q, float freq, float density, uint seed, float fp, inout vec3 
   if (w <= 0.0 || density <= 0.0) return;
   vec3 x = q * freq;
   ivec3 base = ivec3(floor(x - 0.5));
-  for (int k = 0; k < 8; k++) {
+  for (int k = uZero; k < 8; k++) {
     ivec3 c = base + ivec3(k & 1, (k >> 1) & 1, k >> 2);
     vec3 h = hash3(c, seed);
     if (h.x > density) continue;
@@ -246,7 +246,7 @@ void main() {
   class Moons {
     constructor(ctx, list, spec) {
       this.ctx = ctx;
-      this.program = ctx.glu.screen(FS, { name: 'terra-moons' });
+      this.program = null;
       this.moons = [];
       this.setList(list, spec);
     }
@@ -284,9 +284,13 @@ void main() {
           seed: [rng.range(0, 60), rng.range(0, 60), rng.range(0, 60)], hash: rng.int(1, 0x3fffffff),
         };
       });
+      if (this.moons.length && !this.program) {
+        const glu = this.ctx.glu;
+        this.program = glu.screenSchedule ? glu.screenSchedule(FS, { name: 'terra-moons', priority: 1 }) : glu.screen(FS, { name: 'terra-moons' });
+      }
     }
     get count() { return this.moons.length; }
-    ready() { return !this.moons.length || this.program.ready(); }
+    ready() { return !this.moons.length || (!!this.program && this.program.ready()); }
     /** world positions and surface frames at a given time */
     state(time) {
       return this.moons.map((m) => {

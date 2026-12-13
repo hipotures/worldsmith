@@ -74,13 +74,13 @@ vec4 gnoised(vec3 x, uint seed) {
 }
 float fbm(vec3 p, int oct, float gain, uint seed) {
   float s = 0.0, a = 0.5;
-  for (int i = 0; i < oct; i++) { s += a * gnoise(p, seed + uint(i) * 131u); p = NOISE_ROT * p * 2.03; a *= gain; }
+  for (int i = uZero; i < oct; i++) { s += a * gnoise(p, seed + uint(i) * 131u); p = NOISE_ROT * p * 2.03; a *= gain; }
   return s;
 }
 // fbm whose octaves fade out once their feature size drops below 'footprint' (in noise space) -> no aliasing
 float fbmAA(vec3 p, int oct, float gain, uint seed, float footprint) {
   float s = 0.0, a = 0.5, f = 1.0;
-  for (int i = 0; i < oct; i++) {
+  for (int i = uZero; i < oct; i++) {
     float w = 1.0 - smoothstep(0.35, 0.9, footprint * f);
     if (w <= 0.0) break;
     s += a * w * gnoise(p, seed + uint(i) * 131u); p = NOISE_ROT * p * 2.03; a *= gain; f *= 2.03;
@@ -90,7 +90,7 @@ float fbmAA(vec3 p, int oct, float gain, uint seed, float footprint) {
 // ridged multifractal, ~[0,1]
 float ridged(vec3 p, int oct, float gain, uint seed) {
   float s = 0.0, a = 0.5, prev = 1.0;
-  for (int i = 0; i < oct; i++) {
+  for (int i = uZero; i < oct; i++) {
     float n = 1.0 - abs(gnoise(p, seed + uint(i) * 131u)); n *= n;
     s += a * n * prev; prev = clamp(n * 1.8, 0.0, 1.0); p = NOISE_ROT * p * 2.07; a *= gain;
   }
@@ -99,7 +99,7 @@ float ridged(vec3 p, int oct, float gain, uint seed) {
 // derivative-damped fbm: flat valleys, sharp ridges, erosion-like (after I. Quilez's idea)
 float fbmEroded(vec3 p, int oct, float gain, float damp, uint seed) {
   float s = 0.0, a = 0.5; vec3 d = vec3(0.0); mat3 acc = mat3(1.0);
-  for (int i = 0; i < oct; i++) {
+  for (int i = uZero; i < oct; i++) {
     vec4 n = gnoised(p, seed + uint(i) * 131u);
     d += transpose(acc) * n.yzw;
     s += a * n.x / (1.0 + damp * dot(d, d));
@@ -109,7 +109,7 @@ float fbmEroded(vec3 p, int oct, float gain, float damp, uint seed) {
 }
 float billow(vec3 p, int oct, float gain, uint seed) {
   float s = 0.0, a = 0.5;
-  for (int i = 0; i < oct; i++) { s += a * (abs(gnoise(p, seed + uint(i) * 131u)) * 2.0 - 0.6); p = NOISE_ROT * p * 2.03; a *= gain; }
+  for (int i = uZero; i < oct; i++) { s += a * (abs(gnoise(p, seed + uint(i) * 131u)) * 2.0 - 0.6); p = NOISE_ROT * p * 2.03; a *= gain; }
   return s;
 }
 vec3 noiseVec(vec3 p, uint seed) { return vec3(gnoise(p, seed), gnoise(p + vec3(19.1, 7.3, 3.7), seed + 7u), gnoise(p + vec3(5.2, 31.7, 11.9), seed + 13u)); }
@@ -120,7 +120,7 @@ vec3 curlSphere(vec3 p, float freq, uint seed) { vec4 n = gnoised(p * freq, seed
 vec4 worley(vec3 x, uint seed, float jitter) {
   vec3 p = floor(x), f = x - p; ivec3 ip = ivec3(p);
   float f1 = 64.0, f2 = 64.0; ivec3 best = ip; ivec3 second = ip;
-  for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+  for (int k = -1 + uZero; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     ivec3 o = ivec3(i, j, k);
     vec3 r = vec3(o) + 0.5 + (hash3(ip + o, seed) - 0.5) * jitter - f;
     float d = dot(r, r);
@@ -132,14 +132,14 @@ vec4 worley(vec3 x, uint seed, float jitter) {
 vec3 voronoiBorder(vec3 x, uint seed, float jitter) {
   vec3 p = floor(x), f = x - p; ivec3 ip = ivec3(p);
   ivec3 mg = ivec3(0); vec3 mr = vec3(0.0); float md = 64.0;
-  for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+  for (int k = -1 + uZero; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     ivec3 g = ivec3(i, j, k);
     vec3 r = vec3(g) + 0.5 + (hash3(ip + g, seed) - 0.5) * jitter - f;
     float d = dot(r, r);
     if (d < md) { md = d; mr = r; mg = g; }
   }
   float F1 = sqrt(md); md = 64.0;
-  for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+  for (int k = -1 + uZero; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     ivec3 g = mg + ivec3(i, j, k);
     vec3 r = vec3(g) + 0.5 + (hash3(ip + g, seed) - 0.5) * jitter - f;
     vec3 d = r - mr;

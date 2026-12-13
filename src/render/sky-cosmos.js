@@ -79,6 +79,52 @@ void main() {
 `;
   }
 
+  /** single-layer bake shader for tiled multi-pass cosmos sky baking */
+  function passSource(pass) {
+    const id = pass.id;
+    const chunk = id === 'galaxy' ? '#include "skygalaxy"'
+      : id === 'nebula' ? '#include "skynebula"'
+      : id === 'stars' ? '#include "skystarsbake"'
+      : '';
+    const call = id === 'galaxy' ? 'skyGalaxyLayer(r, a);'
+      : id === 'nebula' ? 'skyNebulaLayer(r, a);'
+      : id === 'stars' ? 'skyStarsBake(r, a);'
+      : id === 'lens' ? 'if (mag <= 0.0) { a.L = vec3(0.0); a.dens = 0.0; }\n  skyLensBake(d0, r, a);'
+      : '';
+    return `
+#include "cube"
+#include "noise"
+#include "color"
+uniform int uFace;
+uniform float uFaceSize;
+uniform uint uSeed;
+uniform int uLayers;
+uniform int uQuality;
+uniform vec2 uTileOrigin;
+#include "skycosmos"
+${pass.first ? '' : 'uniform sampler2D uPrevL, uPrevP;\nuniform ivec2 uScratchOrigin;'}
+${pass.hasLens ? '#include "skylens"' : ''}
+${chunk}
+layout(location = 0) out vec4 o;
+layout(location = 1) out vec4 o1;
+void main() {
+  vec2 facePx = gl_FragCoord.xy + uTileOrigin;
+  vec3 d0 = cubeDir(uFace, facePx / uFaceSize);
+  SkyRay r;
+  r.fp = 2.0 / uFaceSize;
+  float mag = 1.0;
+  ${pass.hasLens ? 'r.d = skyLensDir(d0, mag);' : 'r.d = d0;'}
+  ${pass.first
+    ? 'SkyAcc a = skyAccInit();\n  a.L = vec3(0.0010, 0.0011, 0.0016);'
+    : 'ivec2 sp = ivec2(gl_FragCoord.xy) - uScratchOrigin;\n  vec4 pL = texelFetch(uPrevL, sp, 0);\n  vec4 pP = texelFetch(uPrevP, sp, 0);\n  SkyAcc a;\n  a.L = pL.rgb; a.dens = pL.a; a.pop = pP;'}
+  ${call}
+  ${pass.last
+    ? 'o = vec4(max(a.L, 0.0), clamp(a.dens, 0.0, 64.0));\n  o1 = clamp(a.pop, 0.0, 1.0);'
+    : 'o = vec4(a.L, a.dens);\n  o1 = a.pop;'}
+}
+`;
+  }
+
   // ---------------------------------------------------------------------------------------------------------------
   /**
    * The sky of a spec as uniforms.  Every module is asked for its part (ctx: {spec, rng, intent, view, quality, shared, description}), in
@@ -128,5 +174,5 @@ void main() {
     return out;
   }
 
-  WS.render.skyCosmos = { ORDER, BIT, bakeSource, layout, frameUniforms };
+  WS.render.skyCosmos = { ORDER, BIT, bakeSource, passSource, layout, frameUniforms };
 })();

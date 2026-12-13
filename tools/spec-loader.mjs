@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 
-const NEEDED = /^src\/(core\/(namespace|rng|math|color)\.js|shaders\/|gen\/(?!terrain\/(baker|baked|tiled)\.js)|render\/terrestrial\/(defaults|atmosphere|rings|moons)\.js|render\/special\/(asteroids|broken)\.js|ui\/controls\/(schema|colorway|tectonics|terrestrial|types|families|moons|sky|studio)\.js)/;
+const NEEDED = /^src\/(core\/(namespace|rng|math|color|passes)\.js|shaders\/|gen\/(?!terrain\/(baker|baked|tiled)\.js)|render\/terrestrial\/(defaults|atmosphere|rings|moons)\.js|render\/special\/(asteroids|broken)\.js|ui\/controls\/(schema|colorway|tectonics|terrestrial|types|families|moons|sky|studio)\.js)/;
 
 /** returns window.WS with the generator and the control schema; `extra` (a RegExp on the script path) loads more of index.html's scripts */
 export function loadGenerator(root, extra) {

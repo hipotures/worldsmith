@@ -18,8 +18,10 @@ dependencies**, classic `<script>` files sharing the `window.WS` namespace so it
 * Verify visually with the harness (section 7). A feature that has not been seen in a screenshot is not done.
 * GLSL ES 3.00 traps: reserved words include `sample`, `filter`, `common`, `input`, `output`, `half`, `active`,
   `patch`, `partition`, `smooth`, `flat`; no implicit int→float; array indices of samplers must be constant;
-  max **16** texture units per shader; keep uniform arrays modest (use data textures for long lists); ANGLE/Metal
-  compiles big loops slowly — prefer `#define` shader variants over giant runtime branches.
+  max **16** texture units per shader; keep uniform arrays modest (use data textures for long lists); ANGLE/Metal/FXC
+  compiles big loops slowly — prefer `#define` shader variants over giant runtime branches and use `uZero` (`for (int i = uZero; i < N; i++)`) on nested non-array loops to prevent FXC unrolling blowups.
+* **Automated render passes manager** (`WS.core.Passes`, `src/core/passes.js`): pure plan builders (`terrestrialPlan`, `cosmosSkyPlan`, `ringworldPlan`) + `Manager` that schedules minimal `#define` shader variants via `glu.screenSchedule`, promotes ready programs without black frames, and degrades optional passes (e.g. close-up detail, aurora) to fallbacks on compile error or timeout. A timeout only stops waiting: the driver keeps compiling, so heavy optional variants (close-up) are scheduled only when needed (camera near), never eagerly.
+* **Cross-platform shader check**: `node tools/shader-check.mjs` compiles and links all representative terrestrial and sky shader variants in headless Chrome/Edge.
 
 ## 1. Core APIs
 

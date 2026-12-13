@@ -12,6 +12,7 @@ precision highp sampler3D;
 precision highp sampler2DArray;
 precision highp sampler2DShadow;
 precision highp usampler2D;
+uniform int uZero;
 // pow(x, 2.0) is undefined for a negative x; this is not
 float sqf(float x) { return x * x; }
 `;
@@ -123,35 +124,67 @@ void main() {
   }
 
   class Program {
-    constructor(glu, vsSource, fsSource, name) {
-      const gl = glu.gl;
+    constructor(glu, vsSource, fsSource, name, opts = {}) {
       this.glu = glu;
       this.name = name || 'program';
       this.vsSource = vsSource;
       this.fsSource = fsSource;
+      this.priority = opts.priority ?? 1;
+      this.heavy = !!opts.heavy;
+      this.status = 'queued';
+      this.startedAt = 0;
+      this.compiledMs = null;
+      this.vs = null;
+      this.fs = null;
+      this.handle = null;
+      this.checked = false;
+      this.error = null;
+      if (!opts.defer) this.start();
+    }
+    start() {
+      if (this.status !== 'queued') return this;
+      const gl = this.glu.gl;
+      this.status = 'compiling';
+      this.startedAt = performance.now();
+      this.glu.compiling.add(this);
       this.vs = gl.createShader(gl.VERTEX_SHADER);
-      gl.shaderSource(this.vs, vsSource);
+      gl.shaderSource(this.vs, this.vsSource);
       gl.compileShader(this.vs);
       this.fs = gl.createShader(gl.FRAGMENT_SHADER);
-      gl.shaderSource(this.fs, fsSource);
+      gl.shaderSource(this.fs, this.fsSource);
       gl.compileShader(this.fs);
       this.handle = gl.createProgram();
       gl.attachShader(this.handle, this.vs);
       gl.attachShader(this.handle, this.fs);
       gl.linkProgram(this.handle);
-      this.checked = false;
-      this.error = null;
+      return this;
     }
     /** true once compilation finished (non-blocking when KHR_parallel_shader_compile exists) */
     ready() {
-      if (this.checked || !this.glu.ext.parallel) return true;
+      if (this.checked) return true;
+      if (this.status === 'queued') return false;
+      if (this.glu.gl.isContextLost()) return true;
+      if (!this.glu.ext.parallel) return true;
       return this.glu.gl.getProgramParameter(this.handle, this.glu.ext.parallel.COMPLETION_STATUS_KHR);
     }
     check() {
       if (this.checked) { if (this.error) throw this.error; return this; }
+      if (this.status === 'queued') this.start();
       const gl = this.glu.gl;
+      if (gl.isContextLost()) {
+        this.checked = true;
+        this.status = 'lost';
+        this.glu.compiling.delete(this);
+        const elapsed = this.startedAt ? Math.round(performance.now() - this.startedAt) : 0;
+        const err = new Error(`Graphics context was lost while building shader "${this.name}" (${elapsed} ms).`);
+        err.contextLost = true;
+        this.error = err;
+        throw err;
+      }
       this.checked = true;
+      this.glu.compiling.delete(this);
       if (!gl.getProgramParameter(this.handle, gl.LINK_STATUS)) {
+        this.status = 'error';
         let msg = `Shader "${this.name}" failed to build.\n`;
         for (const [sh, src, label] of [[this.vs, this.vsSource, 'vertex'], [this.fs, this.fsSource, 'fragment']]) {
           if (gl.getShaderParameter(sh, gl.COMPILE_STATUS)) continue;
@@ -191,7 +224,17 @@ void main() {
         }
         this.uniforms.set(name, u);
       }
-      if (unit > this.glu.maxTextureUnits) { this.error = new Error(`Shader "${this.name}" uses ${unit} samplers (max ${this.glu.maxTextureUnits})`); throw this.error; }
+      const z = this.uniforms.get('uZero');
+      if (z) gl.uniform1i(z.loc, 0);
+      if (unit > this.glu.maxTextureUnits) {
+        this.status = 'error';
+        this.error = new Error(`Shader "${this.name}" uses ${unit} samplers (max ${this.glu.maxTextureUnits})`);
+        throw this.error;
+      }
+      this.status = 'ready';
+      this.compiledMs = this.startedAt ? Math.round(performance.now() - this.startedAt) : 0;
+      this.glu.shaderTimings.push({ name: this.name, ms: this.compiledMs, samplers: unit });
+      if (window.__ws) window.__ws.shaders = this.glu.compileStats();
       return this;
     }
     use() {
@@ -248,10 +291,16 @@ void main() {
       }
     }
     dispose() {
+      this.glu.compiling.delete(this);
+      const q = this.glu.compileQueue;
+      const idx = q.indexOf(this);
+      if (idx >= 0) q.splice(idx, 1);
+      if (!this.handle) return;
       const gl = this.glu.gl;
       gl.deleteProgram(this.handle);
       gl.deleteShader(this.vs);
       gl.deleteShader(this.fs);
+      this.handle = this.vs = this.fs = null;
     }
   }
 
@@ -328,9 +377,20 @@ void main() {
       this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
       this.maxCubeSize = gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE);
       this.max3DSize = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) || 2048;
+      let rendererName = '';
+      try {
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        rendererName = (dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || '';
+      } catch { rendererName = ''; }
+      this.rendererName = String(rendererName);
+      this.software = /swiftshader|llvmpipe|softpipe|microsoft basic render|software rasterizer|subzero/i.test(this.rendererName);
       this.formats = formatTable(gl);
       this.textureBytes = 0;
       this.programs = new Map();
+      this.compiling = new Set();
+      this.compileQueue = [];
+      this.shaderTimings = [];
+      this.maxConcurrentHeavy = this.ext.parallel ? 2 : 1;
       this.current = null;
       this.dummies = new Map();
       this.emptyVao = gl.createVertexArray();
@@ -355,23 +415,90 @@ void main() {
       }
       return HEADER + defs + this.resolveIncludes(body, new Set());
     }
-    /** Compile (cached by source). Returns a Program immediately; compile may still be running. */
-    program(vs, fs, { defines, name } = {}) {
+    /** Compile (cached by source). Returns a Program immediately; compile may still be running or queued. */
+    program(vs, fs, { defines, name, defer = false, priority = 1, heavy = false } = {}) {
       const vsSrc = this.source(vs, defines);
       const fsSrc = this.source(fs, defines);
       const key = vsSrc + '\u0000' + fsSrc;
       let p = this.programs.get(key);
-      if (!p) { p = new Program(this, vsSrc, fsSrc, name); this.programs.set(key, p); }
+      if (!p) {
+        p = new Program(this, vsSrc, fsSrc, name, { defer, priority, heavy });
+        this.programs.set(key, p);
+        if (defer) {
+          this.compileQueue.push(p);
+          this.launchQueued();
+        }
+      } else if (p.status === 'queued') {
+        if (priority < p.priority) p.priority = priority;
+        if (!defer) {
+          const idx = this.compileQueue.indexOf(p);
+          if (idx >= 0) this.compileQueue.splice(idx, 1);
+          p.start();
+        } else this.launchQueued();
+      }
       return p;
     }
     /** Full-screen triangle program. Fragment shader gets `in vec2 vUv;` if it declares it. */
     screen(fs, opts) { return this.program(FULLSCREEN_VS, fs, opts); }
+    schedule(vs, fs, opts = {}) { return this.program(vs, fs, { defer: true, ...opts }); }
+    screenSchedule(fs, opts = {}) { return this.program(FULLSCREEN_VS, fs, { defer: true, ...opts }); }
+    launchQueued() {
+      if (!this.compileQueue.length || this.gl.isContextLost()) return;
+      this.compileQueue.sort((a, b) => a.priority - b.priority);
+      let activeHeavy = 0;
+      for (const p of this.compiling) if (p.heavy && !p.ready()) activeHeavy++;   // finished (or, without the extension, started) compiles hold no slot
+      for (let i = 0; i < this.compileQueue.length; ) {
+        const p = this.compileQueue[i];
+        if (p.status !== 'queued') { this.compileQueue.splice(i, 1); continue; }
+        if (p.heavy && activeHeavy >= this.maxConcurrentHeavy) { i++; continue; }
+        this.compileQueue.splice(i, 1);
+        p.start();
+        if (p.heavy) activeHeavy++;
+      }
+    }
+    pumpCompiles() {
+      if (this.gl.isContextLost()) { this.compileQueue.length = 0; return; }
+      // without the extension a started compile is done as far as the queue can tell (ready() is true)
+      for (const p of [...this.compiling]) {
+        if (p.ready()) this.compiling.delete(p);
+      }
+      this.launchQueued();
+    }
+    activeCompiles() {
+      const now = performance.now();
+      return [...this.compiling].map((p) => ({ name: p.name, ms: Math.round(now - p.startedAt) }));
+    }
+    compileStats() {
+      return {
+        renderer: this.rendererName,
+        software: this.software,
+        parallel: !!this.ext.parallel,
+        active: this.activeCompiles(),
+        compiled: this.shaderTimings,
+      };
+    }
     /** resolves when every program finished compiling (throws on build errors) */
     compileAll(programs) {
+      for (const p of programs) {
+        if (p.status === 'queued') {
+          const idx = this.compileQueue.indexOf(p);
+          if (idx >= 0) this.compileQueue.splice(idx, 1);
+          p.start();
+        }
+      }
       return new Promise((resolve, reject) => {
         const poll = () => {
           try {
-            if (programs.every((p) => p.ready())) { programs.forEach((p) => p.check()); resolve(programs); return; }
+            this.launchQueued();
+            if (!this.ext.parallel) {
+              const next = programs.find((p) => !p.checked);
+              if (next) next.check();
+              if (programs.every((p) => p.checked)) { resolve(programs); return; }
+            } else if (programs.every((p) => p.ready())) {
+              programs.forEach((p) => p.check());
+              resolve(programs);
+              return;
+            }
           } catch (e) { reject(e); return; }
           setTimeout(poll, 16);
         };

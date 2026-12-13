@@ -398,14 +398,35 @@ float hapkePhoto(vec3 N, vec3 L, vec3 V, float w, float tb) {
 #include "pbr"
 #include "terra-atmo-scatter"
 #include "terra-noise3"
+#ifdef HAS_RINGS
 #include "terra-ring"
+#else
+float ringShadow(vec3 P, vec3 L, float softness) { return 1.0; }
+#endif
 #include "terra-eclipse"
+#ifdef HAS_CLOUDS
 #include "terra-cloudfield"
+#endif
+#ifdef HAS_LIQUID
 #include "terra-liquid"
+#endif
+#if defined(CRATERS) || (defined(CLOSEUP) && (CLOSE_KIND == 1 || CLOSE_KIND == 2))
 #include "terra-craters"
+#endif
+#ifdef AIRLESS
 #include "terra-photometry"
+#endif
 
-uniform samplerCube uHeight, uNormalMap, uAlbedo, uMaterial, uEmissive, uLights, uAO;
+uniform samplerCube uHeight, uNormalMap, uAlbedo, uMaterial;
+#ifdef AIRLESS
+uniform samplerCube uAO;
+#endif
+#if defined(HAS_EMISSIVE) || (defined(CLOSEUP) && CLOSE_KIND == 3)
+uniform samplerCube uEmissive;
+#endif
+#ifdef HAS_LIGHTS
+uniform samplerCube uLights;
+#endif
 uniform float uAirless;          // 1 on airless worlds: cast relief shadows, baked sky visibility and Hapke reflectance
 uniform vec4 uTerrain;         // x height scale (radius per unit), y relief multiplier, z liquid ocean, w texel angle
 uniform vec2 uBounds;          // inner and outer radius of the relief shell
@@ -414,15 +435,19 @@ uniform int uMarchSteps, uShadowSteps;
 uniform float uTexSize, uEmissiveSize, uLightsSize, uDetail, uShadowAmount, uPhotometry, uCloudShadow, uHasLights, uHasEmissive;
 uniform float uCraterDetail, uIceDetail, uDrainage;
 uniform vec3 uIceStain;          // factor on the ice along the fine lineae (rust by default)
+#ifdef GEOLOGY
 uniform samplerCube uBed;       // geology: bedrock colour, alpha = regional dip of the beds
-uniform vec4 uStrata;           // x formations per height unit, y bedding strength, z height gradient per unit slope, w geology on
 uniform samplerCube uDrainMap;  // simulated channel network (r: coverage)
+#endif
+uniform vec4 uStrata;           // x formations per height unit, y bedding strength, z height gradient per unit slope, w geology on
 uniform float uWashes;
 uniform float uEmissiveDay;     // visibility of volcanic glows on the sunlit side
 uniform uint uDetailSeed;
 uniform vec4 uNightGain;       // city lights, emissive glow, ambient, pulse
 uniform vec3 uAmbient;
+#ifdef CLOSEUP
 #include "terra-closeup"
+#endif
 layout(location = 0) out vec4 oSurf;
 layout(location = 1) out vec4 oGeo;
 
@@ -454,6 +479,7 @@ void bicubicSetup(vec3 d, float N, out vec3 d00, out vec3 d10, out vec3 d01, out
 }
 #define BICUBIC(tex) (g.y * (g.x * textureLod(tex, d00, 0.0) + (1.0 - g.x) * textureLod(tex, d10, 0.0)) + (1.0 - g.y) * (g.x * textureLod(tex, d01, 0.0) + (1.0 - g.x) * textureLod(tex, d11, 0.0)))
 
+#ifndef AIRLESS
 // soft penumbra of the relief toward the sun (Quilez style); the legacy path for worlds with an atmosphere
 float terrainShadowSoft(vec3 P, vec3 n, vec3 L, float fp) {
   float texel = uTerrain.w;
@@ -470,6 +496,7 @@ float terrainShadowSoft(vec3 P, vec3 n, vec3 L, float fp) {
   res = max(res, -1.0);
   return 0.25 * (1.0 + res) * (1.0 + res) * (2.0 - res);
 }
+#else
 // Relief self shadowing: a march through the height field toward a point of the solar disc.  Step sizes grow
 // geometrically out to where the ray leaves the relief shell (long shadows at the terminator are never cut off), each
 // sample is filtered to the step spacing, and every accumulated frame aims at another point of the disc and shifts the
@@ -505,6 +532,8 @@ float terrainShadow(vec3 P, vec3 n, vec3 L, float fp) {
   float shadowFloor = 0.1 * smoothstep(0.0, 0.04, dot(normalize(P), L));
   return mix(shadowFloor, 1.0, smoothstep(-1.0, 1.0, res));
 }
+#endif
+#ifdef HAS_CLOUDS
 // sunlight left after the cloud layers above P
 float cloudShadow(vec3 P, vec3 L, float fp) {
   if (uCloudShadow <= 0.0) return 1.0;
@@ -533,13 +562,16 @@ float cloudShadow(vec3 P, vec3 L, float fp) {
   }
   return mix(1.0, 0.18 + 0.82 * T, uCloudShadow * uCloudOpt.x);
 }
+#else
+float cloudShadow(vec3 P, vec3 L, float fp) { return 1.0; }
+#endif
 
 // ---------------------------------------------------------------------------------------------- close-up detail
 struct Detail { vec3 slope; float h; float valley; float gully; };
 // oriented stripe noise: gullies running down the fall line
 vec4 gullyNoise(vec3 p, vec3 across) {
   vec3 i = floor(p - 0.5), grad = vec3(0.0); float val = 0.0, W = 1e-3;
-  for (int c = 0; c < 8; c++) {
+  for (int c = uZero; c < 8; c++) {
     vec3 cell = i + vec3(c & 1, (c >> 1) & 1, c >> 2);
     vec3 jit = hash3(ivec3(cell), 0x5eedu);
     vec3 r = p - cell - 0.5 - (jit - 0.5) * 0.7;
@@ -557,7 +589,7 @@ Detail surfaceDetail(vec3 n, vec3 slope, vec3 regional, float fp, float mountain
   mat3 Rm = mat3(1.0);
   // crests only where the baked relief is truly steep: on gentle ground a creased noise draws thin loops
   float crest = smoothstep(0.22, 0.85, mountain);
-  for (int k = 0; k < 6; k++) {
+  for (int k = uZero; k < 6; k++) {
     float c = fp * freq;
     float w = 1.0 - smoothstep(0.24, 0.62, c);
     if (w <= 0.0) break;
@@ -584,7 +616,7 @@ Detail surfaceDetail(vec3 n, vec3 slope, vec3 regional, float fp, float mountain
     vec3 fall = regional - n * dot(regional, n) + (tilt - n * dot(tilt, n)) * 0.02 + (bend - n * dot(bend, n)) * 0.003;
     vec3 across = normalize(cross(n, fall) + 1e-6);
     float patches = smoothstep(-0.12, 0.25, noise3(n * F * 0.11 + 41.0, fp * F * 0.11));
-    for (int k = 0; k < 3; k++) {
+    for (int k = uZero; k < 3; k++) {
       float c = fp * f;
       float w = 1.0 - smoothstep(0.2, 0.5, c);
       if (w <= 0.0) break;
@@ -609,7 +641,7 @@ Detail surfaceDetail(vec3 n, vec3 slope, vec3 regional, float fp, float mountain
     vec3 across = normalize(cross(n, fallG) + 1e-6);
     float f1 = F * 0.62;
     vec3 bend = noise3d(n * F * 0.3 + 71.0, fp * F * 0.3).yzw * 0.5;
-    for (int k = 0; k < 3; k++) {
+    for (int k = uZero; k < 3; k++) {
       float c = fp * f1;
       float w = 1.0 - smoothstep(0.2, 0.55, c);
       if (w <= 0.0) break;
@@ -646,13 +678,14 @@ Detail surfaceDetail(vec3 n, vec3 slope, vec3 regional, float fp, float mountain
   }
   return d;
 }
+#ifdef AIRLESS
 // height (radius units) of the sub-texel fractal relief and dunes that surfaceDetail() turns into normals
 float detailRelief(vec3 n, float fp, float mountain, float sand, float ice, float veg) {
   float F = 0.34 / uTerrain.w, crest = smoothstep(0.22, 0.85, mountain);
   float strength = mix(0.062, 0.095, mountain) + 0.02 * veg - 0.045 * sand - 0.035 * ice;
   vec3 sum = vec3(0.0); float h = 0.0, freq = F;
   mat3 Rm = mat3(1.0);
-  for (int k = 0; k < 4; k++) {
+  for (int k = uZero; k < 4; k++) {
     float c = fp * freq;
     float w = 1.0 - smoothstep(0.24, 0.62, c);
     if (w <= 0.0) break;
@@ -697,7 +730,7 @@ float detailShadow(vec3 n, vec3 nb, vec3 L, float fp, float mountain, float sand
   float h0 = detailRelief(n, fp, mountain, sand, ice, veg);
   float jit = uAccum > 0 ? fract(float(uAccum) * 0.569840) : 0.5;
   float d = (0.1 + 0.14 * jit) / F, res = 1.0;
-  for (int i = 0; i < 4; i++) {
+  for (int i = uZero; i < 4; i++) {
     float clear = d * tanE - (detailRelief(normalize(n + lt * d), fp, mountain, sand, ice, veg) - h0);
     res = min(res, clear / (d * 0.025 + fp * 0.06));
     if (res <= -1.0) break;
@@ -705,6 +738,8 @@ float detailShadow(vec3 n, vec3 nb, vec3 L, float fp, float mountain, float sand
   }
   return mix(1.0, smoothstep(-1.0, 1.0, res), fade * (1.0 - smoothstep(0.4, 0.55, c)));
 }
+#endif
+#ifdef CRATERS
 // small impact craters below the texel scale (cratered and airless worlds)
 void craterDetail(vec3 n, float fp, inout Detail d, inout vec3 albedo) {
   float f = 0.5 / uTerrain.w;
@@ -718,11 +753,13 @@ void craterDetail(vec3 n, float fp, inout Detail d, inout vec3 albedo) {
   d.h += clamp(depth, -0.4, 0.25) * 0.35;
   albedo *= 1.0 + clamp(bright, 0.0, 1.2) * 0.45 + clamp(depth, -0.5, 0.1) * 0.22;
 }
+#endif
+#ifdef ICE_DETAIL
 // young ice: long crossing lineae (arcs around a few axes), double ridges flanking stained troughs
 void iceDetail(vec3 n, float fp, inout Detail d, inout vec3 albedo) {
   float F = 0.34 / uTerrain.w;
   vec3 warp = noise3d(n * F * 0.12 + 5.0, fp * F * 0.12).yzw * 0.15 + noise3d(n * F * 0.5 + 9.0, fp * F * 0.5).yzw * 0.025;
-  for (int k = 0; k < 6; k++) {
+  for (int k = uZero; k < 6; k++) {
     float f = F * (k < 2 ? 0.11 + 0.05 * float(k) : (k < 4 ? 0.34 + 0.2 * float(k - 2) : 1.1 + 0.9 * float(k - 4)));
     float c = fp * f;
     float w = (1.0 - smoothstep(0.1, 0.32, c)) * uIceDetail;
@@ -744,6 +781,8 @@ void iceDetail(vec3 n, float fp, inout Detail d, inout vec3 albedo) {
     albedo *= 1.0 + ridge * (1.0 - trough) * 0.09 * m;
   }
 }
+#endif
+#ifdef HAS_LIGHTS
 // road network: jittered junctions of a triangular lattice on each cube face (freq cells per radian),
 // some neighbours joined; returns an anti-aliased line coverage
 vec2 roadJunction(ivec2 c, int face, uint seed) {
@@ -764,10 +803,10 @@ float roadNet(vec3 q, float freq, float fp, float keep, uint seed) {
   float ay = uv.y / 0.866;
   ivec2 base = ivec2(floor(vec2(uv.x - 0.5 * ay, ay)));
   float d2 = 1e9;
-  for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
+  for (int j = uZero; j < 2; j++) for (int i = 0; i < 2; i++) {
     ivec2 c = base + ivec2(i, j);
     vec2 A = roadJunction(c, face, seed);
-    for (int k = 0; k < 6; k++) {
+    for (int k = uZero; k < 6; k++) {
       int dir = k % 3;
       ivec2 o = dir == 0 ? ivec2(1, 0) : (dir == 1 ? ivec2(0, 1) : ivec2(-1, 1));
       ivec2 lo = k < 3 ? c : c - o;
@@ -808,6 +847,7 @@ float cityTexture(vec3 q, float fp, float density) {
   }
   return mix(1.0, v * 1.15, w0);
 }
+#endif
 
 void main() {
   vec3 ro = uWorldToObj * uCamPos;
@@ -887,12 +927,14 @@ void main() {
   }
   // geology worlds: a finer fractal warp of the colour maps makes magnified contacts ragged instead of soft
   vec3 qa = qd;
+#ifdef GEOLOGY
   if (uStrata.w > 0.0 && mag > 0.0) {
     float f3 = 3.4 / texel, f4 = 8.0 / texel;
     vec3 w = noise3d(n * f3 + 11.7, fp * f3).yzw * 0.26 + noise3d(n * f4 + 3.9, fp * f4).yzw * 0.11;
     w -= n * dot(w, n);
     qa = normalize(qd + w * texel * 0.55 * mag);
   }
+#endif
   float rawH = textureGrad(uHeight, qd, dpx, dpy).r;
   vec4 mats = textureGrad(uMaterial, qd, dpx, dpy);
   vec4 alb = textureGrad(uAlbedo, qa, dpx, dpy);
@@ -973,6 +1015,7 @@ void main() {
   // dry washes carry pale sediment, green country shades them with gallery growth
   albedo = mix(albedo, albedo * mix(vec3(1.2, 1.17, 1.12), vec3(0.64, 0.78, 0.6), saturate(veg * 2.2)), smoothstep(0.1, 0.9, det.valley) * detW * (1.0 - ice) * 0.7);
   // ------------------------------------------------------------------------------------------ geology below the texel
+#ifdef GEOLOGY
   float geo = uStrata.w * detW;
   if (geo > 0.0 && water < 0.98) {
     vec4 bedT = textureGrad(uBed, qd, dpx, dpy);
@@ -1041,6 +1084,7 @@ void main() {
     }
     albedo = mix(albedo, bedT.rgb, spur * ice * steepish * 0.55 * geo);
   }
+#endif
   float patchy = 1.0 - 0.88 * uStrata.w;     // the noise tints below give way to the geology above
   {
     float f = 0.62 / texel, c = fp * f;
@@ -1087,6 +1131,7 @@ void main() {
       albedo = mix(albedo, albedo * vec3(0.55, 0.72, 0.86), crack * wf * 0.55);
     }
   }
+#ifdef CRATERS
   if (uCraterDetail > 0.0 && water < 0.5) {
     // the craters below the texel scale cast their own shadows: tell them where the sun stands over the local slope
     vec3 nb = normalize(n + slope);
@@ -1097,13 +1142,17 @@ void main() {
     craterSunParam = vec3(max(c, 0.0) / sqrt(max(1.0 - c * c, 1e-4)), uAirless > 0.5 && len > 1e-4 && uShadowAmount > 0.0 ? 1.0 : 0.0, uSunAngularRadius);
     craterDetail(n, fp, det, albedo);
   }
+#endif
+#ifdef ICE_DETAIL
   if (uIceDetail > 0.0 && water < 0.5) iceDetail(n, fp, det, albedo);
+#endif
   // the baked beach ring reads as an outline when magnified: soften it
   if (liquidOcean) albedo *= 1.0 - 0.22 * mag * saturate(mats.r * 3.0) * (1.0 - ice);
   // airless bodies: restore the contrast between young dark plains and bright ejecta
   if (uPhotometry > 0.0) albedo = mix(albedo, 0.2 * pow(max(albedo, vec3(0.0)) / 0.2, vec3(1.28)), uPhotometry * (1.0 - ice));
   // close range material detail (closeup.js): fades in as the pixel footprint drops well below a texel
   vec3 closeSlope = vec3(0.0), closeGlow = vec3(0.0); float closeShade = 1.0;
+#ifdef CLOSEUP
   // (an absolute footprint, so lower quality bakes do not switch it on at the default orbit distance)
   float closeK = uClose * (1.0 - smoothstep(0.0012, 0.0022, fpMin)) * saturate(uDetail);
   // the middle distance layer: coarse structure only, still at work at the default orbit distance
@@ -1113,6 +1162,7 @@ void main() {
     if (uCloseKind == 0) det.slope *= 1.0 - 0.5 * closeK;
     closeUp(n, qd, fp, closeK, midK, slope, rawH, uSunObj, sand, rough, water, veg, ice, albedo, closeSlope, closeShade, closeGlow);
   }
+#endif
   albedo = clamp(albedo, vec3(0.0), vec3(0.97));
 
   // ------------------------------------------------------------------------------------------------------ lighting
@@ -1124,7 +1174,11 @@ void main() {
   float lightMax = max(sunT.r, max(sunT.g, sunT.b));
   float marchTop = mix(0.62, 0.8, uAirless);
   if (lightMax > 1e-4 && uShadowAmount > 0.0 && muS < marchTop && (water < 0.95 || !ocean)) {
-    float s = uAirless > 0.5 ? terrainShadow(P, n, L, fpMin) : terrainShadowSoft(P, n, L, fpMin);
+#ifdef AIRLESS
+    float s = terrainShadow(P, n, L, fpMin);
+#else
+    float s = terrainShadowSoft(P, n, L, fpMin);
+#endif
     shadow = mix(1.0, s, uShadowAmount * (1.0 - smoothstep(marchTop - 0.2, marchTop, muS)));
   }
   shadow *= closeShade;
@@ -1144,39 +1198,47 @@ void main() {
     float NoL = dot(N, L);
     // shadows of the relief below the texel scale (fractal ground, dunes, small craters)
     float local = 1.0;
-    if (uAirless > 0.5 && uShadowAmount > 0.0 && lightMax > 1e-4 && shadow > 0.01 && water < 0.5) {
+#ifdef AIRLESS
+    if (uShadowAmount > 0.0 && lightMax > 1e-4 && shadow > 0.01 && water < 0.5) {
       if (detW > 0.02 && uAccum > 0) local = mix(1.0, detailShadow(n, normalize(n + slope), L, fp, mountain, sand, ice, veg), saturate(detW) * uShadowAmount);
+#if defined(CRATERS) || (defined(CLOSEUP) && CLOSE_KIND == 1)
       local *= mix(1.0, craterVis, uShadowAmount * saturate(detW));   // shadows fade with the relief that casts them
+#endif
     }
+#endif
     // the guard against back-slopes lighting up beyond the terminator is only needed without the march
     float gate = uAirless > 0.5 ? mix(smoothstep(-0.14, 0.02, muS), 1.0, uShadowAmount) : smoothstep(-0.14, 0.02, muS);
     float diff = max(NoL, 0.0) * gate;
     float airless = saturate(uPhotometry / 0.6) * uAirless;
-    if (uAirless > 0.5) {
-      if (airless > 0.0) {
-        // unresolved roughness: a little less of it once the camera resolves more of the slopes
-        float tb = mix(0.22, 0.36, smoothstep(0.0002, 0.0016, fp));
-        float w = clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)) * 1.3, 0.08, 0.75);
-        diff = mix(diff, hapkePhoto(N, L, V, w, tb) * gate, airless * (1.0 - metal * 0.6));
-      }
-    } else if (uPhotometry > 0.0) {
+#ifdef AIRLESS
+    if (airless > 0.0) {
+      // unresolved roughness: a little less of it once the camera resolves more of the slopes
+      float tb = mix(0.22, 0.36, smoothstep(0.0002, 0.0016, fp));
+      float w = clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)) * 1.3, 0.08, 0.75);
+      diff = mix(diff, hapkePhoto(N, L, V, w, tb) * gate, airless * (1.0 - metal * 0.6));
+    }
+#else
+    if (uPhotometry > 0.0) {
       // airless regolith: Lommel-Seeliger / Lambert blend with an opposition surge
       float ls = 2.0 * max(NoL, 0.0) / max(max(NoL, 0.0) + max(dot(n, V), 0.0) * 0.35 + NoV * 0.65, 1e-3);
       float ca = clamp(dot(L, V), -1.0, 1.0);
       float surge = 1.0 + 0.28 / (1.0 + tan(0.5 * acos(ca)) / 0.07);
       diff = mix(diff, ls * smoothstep(-0.14, 0.02, muS) * 0.9, uPhotometry) * mix(1.0, surge / 1.08, uPhotometry);
     }
+#endif
     // cavity occlusion
     float ao;
     float hb = textureLod(uHeight, qd, lodFor(fp) + 3.0).r;
     if (liquidOcean) hb = max(hb, 0.0);
-    if (uAirless > 0.5) {
-      // baked sky visibility of the relief (horizons over 1 to 34 texels), a broad regional term and the crevices of
-      // the run time detail
-      float vis = textureGrad(uAO, qd, dpx, dpy).r;
-      ao = vis * clamp(1.0 + (visH - hb) * 0.9, 0.75, 1.08);
-      ao *= 1.0 - saturate(-det.h * 1.4) * mix(0.22, 0.45, mountain) * detW;
-    } else ao = clamp(1.0 + (visH - hb) * 1.5, 0.62, 1.1) * (1.0 - 0.3 * saturate(-det.h) * mountain * detW);
+#ifdef AIRLESS
+    // baked sky visibility of the relief (horizons over 1 to 34 texels), a broad regional term and the crevices of
+    // the run time detail
+    float vis = textureGrad(uAO, qd, dpx, dpy).r;
+    ao = vis * clamp(1.0 + (visH - hb) * 0.9, 0.75, 1.08);
+    ao *= 1.0 - saturate(-det.h * 1.4) * mix(0.22, 0.45, mountain) * detW;
+#else
+    ao = clamp(1.0 + (visH - hb) * 1.5, 0.62, 1.1) * (1.0 - 0.3 * saturate(-det.h) * mountain * detW);
+#endif
     float rg = clamp(rough, 0.08, 1.0);
     vec3 f0 = mix(vec3(0.035), albedo, metal);
     vec3 H = normalize(V + L);
@@ -1194,20 +1256,20 @@ void main() {
     direct += albedo * Esun * ice * max(muS + 0.12, 0.0) * 0.06 * vec3(0.85, 0.93, 1.0) * (1.0 - lit * saturate(NoL * 4.0));
     vec3 sky = albedo * Esky * (0.5 + 0.5 * dot(N, n)) * ao + metal * f0 * Esky * 0.5;
     vec3 bounce;
-    if (uAirless > 0.5) {
-      // Light from the surrounding ground: what hides the sky (cavity walls, slopes below, the sunlit rim of a crater
-      // and the ground beyond it) is itself sunlit.  Keep the shadow fill weak and proportional to the sun height;
-      // a grazing-light fill strong enough to chase the flat-ground term would flatten the relief into grey sheets.
-      float shadeDark = saturate(1.0 - lit) * uShadowAmount;
-      float around = saturate((1.0 - min(ao, 1.0)) * 1.2 + 0.5 * (1.0 - saturate(dot(N, n))) + shadeDark * 0.35);
-      // (inside a cast shadow most of the surroundings are in shadow too)
-      bounce = albedo * albedo * Esun * max(muS, 0.0) * around * 0.6 * mix(0.25, 1.0, shadow);
-    } else {
-      bounce = albedo * albedo * Esun * max(muS, 0.0) * (1.0 - saturate(dot(N, n))) * 0.35;
-      // under an atmosphere, light scattered off the neighbouring slopes fills back faces and cast shadows, so relief
-      // reads as dim rock instead of black holes (airless worlds keep their hard black shadows)
-      if (uDrainage > 0.0) bounce += albedo * Esun * max(muS, 0.0) * 0.13 * (1.0 - saturate(max(NoL, 0.0) * shadow / max(muS, 0.05)));
-    }
+#ifdef AIRLESS
+    // Light from the surrounding ground: what hides the sky (cavity walls, slopes below, the sunlit rim of a crater
+    // and the ground beyond it) is itself sunlit.  Keep the shadow fill weak and proportional to the sun height;
+    // a grazing-light fill strong enough to chase the flat-ground term would flatten the relief into grey sheets.
+    float shadeDark = saturate(1.0 - lit) * uShadowAmount;
+    float around = saturate((1.0 - min(ao, 1.0)) * 1.2 + 0.5 * (1.0 - saturate(dot(N, n))) + shadeDark * 0.35);
+    // (inside a cast shadow most of the surroundings are in shadow too)
+    bounce = albedo * albedo * Esun * max(muS, 0.0) * around * 0.6 * mix(0.25, 1.0, shadow);
+#else
+    bounce = albedo * albedo * Esun * max(muS, 0.0) * (1.0 - saturate(dot(N, n))) * 0.35;
+    // under an atmosphere, light scattered off the neighbouring slopes fills back faces and cast shadows, so relief
+    // reads as dim rock instead of black holes (airless worlds keep their hard black shadows)
+    if (uDrainage > 0.0) bounce += albedo * Esun * max(muS, 0.0) * 0.13 * (1.0 - saturate(max(NoL, 0.0) * shadow / max(muS, 0.05)));
+#endif
     vec3 ambient = albedo * uAmbient * (0.6 + 0.4 * ao);
     col = direct + sky + bounce + ambient;
 #ifdef GIANT
@@ -1221,6 +1283,7 @@ void main() {
     }
 #endif
   }
+#ifdef HAS_LIQUID
   if (water > 0.005) {
     // coastal texels (partly land) are shallow sea; only water standing clearly above sea level is a lake or river
     float inland = liquidOcean ? smoothstep(0.0016, 0.0045, rawH) : 1.0;
@@ -1233,8 +1296,10 @@ void main() {
     sea += uAmbient * mix(uLiqDeep, floorC, 0.15) * 0.6;
     col = mix(col, sea, saturate(water));
   }
+#endif
 
   // ----------------------------------------------------------------------------------------- glows and night side
+#ifdef HAS_EMISSIVE
   if (uHasEmissive > 0.5) {
     vec3 emi = textureGrad(uEmissive, qd, dpx, dpy).rgb;
     float emiTexel = 2.0 / uEmissiveSize;
@@ -1244,6 +1309,7 @@ void main() {
       emi = mix(emi, BICUBIC(uEmissive).rgb, smoothMag);
     }
     float e = emi.r + emi.g + emi.b;
+#if defined(CLOSEUP) && CLOSE_KIND == 3
     // molten channels close up: the blurred texel glow resolves into crisp, ragged margins with crusted rafts adrift
     float lavaK = uCloseKind == 3 && uCloseR2.w > 0.5 ? uClose * max(1.0 - smoothstep(0.00043, 0.00098, fpMin), midK * 0.6) : 0.0;
     if (lavaK > 0.0 && e > 0.003) {
@@ -1270,6 +1336,7 @@ void main() {
       float shaped = mix(0.34, 1.16, core) * (1.0 - 0.72 * plate * core) * (1.0 - 0.4 * bands * core);
       emi *= mix(1.0, shaped, lavaK);
     }
+#endif
     if (e > 0.0005) {
       float pulse = 1.0 + 0.16 * sin(uTime * 1.3 + noise3(n * 140.0, fp * 140.0) * 14.0) + 0.08 * sin(uTime * 2.9 + noise3(n * 410.0 + 3.0, fp * 410.0) * 19.0);
       // churning crust close up: dark plates split by bright seams, advected downhill
@@ -1288,6 +1355,8 @@ void main() {
     }
     col += closeGlow * uNightGain.y * mix(1.0, uEmissiveDay, smoothstep(-0.08, 0.2, muS));
   }
+#endif
+#ifdef HAS_LIGHTS
   if (uHasLights > 0.5) {
     float night = (1.0 - smoothstep(-0.13, 0.09, muS)) + (1.0 - ecl) * 0.6;
     if (night > 0.001) {
@@ -1338,6 +1407,7 @@ void main() {
       }
     }
   }
+#endif
   oSurf = vec4(col, cov);
   oGeo = vec4(tHit, r, 0.0, 0.0);
 }
@@ -1393,7 +1463,7 @@ vec3 lightningGlow(vec3 q, float storm, float fp) {
   vec3 p = q * 30.0;
   ivec3 base = ivec3(floor(p - 0.5));
   float acc = 0.0, n1 = noise3(q * 190.0, fp * 190.0);     // the cloud scatters each flash into an uneven blot
-  for (int k = 0; k < 8; k++) {
+  for (int k = uZero; k < 8; k++) {
     ivec3 c = base + ivec3(k & 1, (k >> 1) & 1, k >> 2);
     vec3 h = hash3(c, 0x9d1u);
     float T = mix(0.7, 2.8, h.x);
@@ -1438,7 +1508,7 @@ vec3 cloudLight(vec3 p, vec3 q, vec3 rd, vec4 c, float tau, float hc, float fp, 
   if (selfShadow && muSoft < 0.75 && max(sunT.r, sunT.g) > 1e-4) {
     // optical depth toward the sun through neighbouring towers
     float occ = 0.0;
-    for (int k = 0; k < 3; k++) {
+    for (int k = uZero; k < 3; k++) {
       float s = uCloudGeom.y * (k == 0 ? 0.35 : (k == 1 ? 1.0 : 2.6));
       vec3 ps = p + L * s; float rs = length(ps);
       vec3 qs = normalize(spinY(ps / rs, uCloudAnim.x) + eddy);
@@ -1873,13 +1943,7 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
       const glu = this.glu;
       // a giant in the sky (src/render/system.js) is a second light, so the shaders are compiled with it; worlds without one are untouched
       this.sky = opts.sky !== undefined ? opts.sky : spec.system?.giant?.enabled && WS.render.SkyGiant ? new WS.render.SkyGiant(ctx, this, spec) : null;
-      const giantDefs = this.sky ? { GIANT: 1 } : undefined;
-      this.programs = {
-        surface: glu.screen(SURFACE_FS, { name: 'terra-surface-render', defines: giantDefs }),
-        composite: glu.screen(COMPOSITE_FS, { name: 'terra-composite', defines: giantDefs }),
-        aurora: glu.screen(AURORA_FS, { name: 'terra-aurora' }),
-        copy: glu.screen(COPY_FS, { name: 'terra-combine' }),
-      };
+      this.giantDefs = this.sky ? { GIANT: 1 } : undefined;
       this.noise = null;
       noiseTextures(ctx);                       // starts compiling the generator
       this.atmosphere = new R.Atmosphere(ctx, this.params.atmosphere);
@@ -1891,7 +1955,47 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
       this.programsOk = false;
       this.storms = null;
       this.magnetic = this.magneticAxis(spec);
+      this.passes = new WS.core.Passes.Manager(glu, [
+        {
+          id: 'surface-orbit', stage: 'surface', priority: 0, heavy: true,
+          program: (s) => ({ fs: SURFACE_FS, defines: s.plan.orbitDefines, name: 'terra-surface-orbit' }),
+        },
+        {
+          id: 'surface-closeup', stage: 'surface', heavy: true, optional: true, timeoutMs: 25000, fallback: 'surface-orbit',
+          priority: (s) => (s.nearCam ? 0 : 2),
+          needed: (s) => s.plan.needCloseup,
+          readyGate: (s) => s.nearCam,   // the largest variant: compiled only once the camera comes near (a timeout cannot stop a running compile)
+          program: (s) => ({ fs: SURFACE_FS, defines: s.plan.closeupDefines, name: `terra-surface-closeup-${s.plan.closeKind}` }),
+        },
+        {
+          id: 'composite', stage: 'composite', priority: 0, heavy: true,
+          program: (s) => ({ fs: COMPOSITE_FS, defines: s.giantDefs, name: 'terra-composite' }),
+        },
+        {
+          id: 'copy', stage: 'copy', priority: 0,
+          program: () => ({ fs: COPY_FS, name: 'terra-combine' }),
+        },
+        {
+          id: 'aurora', stage: 'aurora', priority: 1, optional: true, timeoutMs: 15000,
+          needed: (s) => s.plan.needAurora,
+          program: () => ({ fs: AURORA_FS, name: 'terra-aurora' }),
+        },
+      ]);
+      this.passes.sync(this.planState());
     }
+
+    planState() {
+      const camDist = this.ctx.engine?.camera?.state?.distance ?? this.spec.camera?.distance ?? 3.75;
+      const plan = WS.core.Passes.terrestrialPlan(this.spec, this.params, this.ctx.quality, {
+        hasGiant: !!this.sky,
+        hasBed: !!this.baker?.geology || !!this.baker?.textures?.bed,
+        safeMode: !!this.ctx.settings?.safeMode,
+        closeAll: !!WS.closeAll,
+        closeR2: R2,
+      });
+      return { plan, nearCam: camDist < 2.25, giantDefs: this.giantDefs };
+    }
+    passInfo() { return this.passes.inspect(); }
 
     // ------------------------------------------------------------------------------------------------- lifecycle
     get progress() {
@@ -1899,10 +2003,10 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
       return this.programsOk ? p : p * 0.9;
     }
     checkPrograms() {
+      const { changed } = this.passes.sync(this.planState());
+      if (changed) this.needsRedraw = true;
       if (this.programsOk) return true;
-      const list = Object.values(this.programs);
-      if (!list.every((p) => p.ready())) return false;
-      list.forEach((p) => p.check());
+      if (!this.passes.isSettled('surface-orbit') || !this.passes.isSettled('composite') || !this.passes.isReady('copy')) return false;
       if (!this.rings.ready() || !this.moons.ready()) return false;
       this.programsOk = true;
       this.needsRedraw = true;
@@ -1922,7 +2026,12 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
       }
     }
     isReady() { return this.baker.previewReady && !!this.baker.textures && this.programsOk && !!this.noise && this.atmosphere.version > 0 && (!this.sky || this.sky.isReady()); }
-    isComplete() { return this.baker.done && this.isReady() && (!this.sky || this.sky.isComplete()); }
+    isComplete() {
+      const st = this.planState();
+      const closeSettled = !st.nearCam || !st.plan.needCloseup || this.passes.isSettled('surface-closeup');
+      const variantsSettled = this.passes.isSettled('surface-orbit') && this.passes.isSettled('composite');   // a Tune change that flips a define waits for its variant
+      return this.baker.done && this.isReady() && closeSettled && variantsSettled && (!this.sky || this.sky.isComplete());
+    }
     /** a moon of a giant turns with its orbit (locked) or on its own; any other world is turned by the engine */
     rotation(time, sunDir) { return this.sky ? this.sky.moonRotation(time, sunDir) : null; }
 
@@ -2111,13 +2220,19 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
       const rect = R.sphereRect(frame, [0, 0, 0], top * 1.002);
       const common3d = this.noise;
 
-      if (rect) {
+      const wantClose = camR < 2.2 && this.closeStrength(q) > 0 && !this.ctx.settings?.safeMode;
+      const surfProg = wantClose ? this.passes.programOf('surface-closeup') : this.passes.programOf('surface-orbit');
+      const compProg = this.passes.programOf('composite');
+      const copyProg = this.passes.programOf('copy');
+      const aurProg = this.passes.programOf('aurora');
+
+      if (rect && surfProg && compProg) {
         // pass 1: surface
         glu.resetState();
         glu.framebuffer([t.surf, t.geo]);
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(rect[0], rect[1], rect[2], rect[3]);
-        const s = this.programs.surface.use();
+        const s = surfProg.use();
         s.set(frame.uniforms).set(atm).set(common3d).set(clouds).set(rings).set(eclipse).set(this.liquidUniforms()).set(common);
         if (sk) s.set(sk.uniforms);
         s.set({
@@ -2152,7 +2267,7 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
         glu.framebuffer([t.colL, t.colT]);
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(rect[0], rect[1], rect[2], rect[3]);
-        const c = this.programs.composite.use();
+        const c = compProg.use();
         c.set(frame.uniforms).set(atm).set(common3d).set(clouds).set(rings).set(eclipse).set(common);
         if (sk) c.set(sk.uniforms);
         // from low orbit the same soft glow would swell across the view: it draws in as the camera comes closer
@@ -2188,11 +2303,11 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
       if (sk) this.sky.render(frame, sk);                      // the giant, its rings and the other moons: behind everything of this world
       this.moons.render(frame, moons, -1, moonExtra);
       this.rings.render(frame, -1, ringExtra);
-      if (rect) {
+      if (rect && copyProg) {
         frame.bindTarget();
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(rect[0], rect[1], rect[2], rect[3]);
-        const copy = this.programs.copy;
+        const copy = copyProg;
         gl.enable(gl.BLEND);
         gl.blendEquation(gl.FUNC_ADD);
         gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
@@ -2204,7 +2319,7 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
         gl.disable(gl.SCISSOR_TEST);
         glu.blend('none');
       }
-      if (p.aurora.intensity > 0 && camR > 1.02) {
+      if (aurProg && p.aurora.intensity > 0 && camR > 1.02) {
         const aRect = R.sphereRect(frame, [0, 0, 0], 1.08);
         if (aRect) {
           const u = p.aurora;
@@ -2217,7 +2332,7 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
           // like a real exposure: curtains all but vanish while the lit disc fills the view, and open up at night
           const dayView = smoothstep(-0.6, 0.25, v3.dot(v3.scale(cam.pos, 1 / camR), frame.sunDir));
           const gain = lerp(1, 0.1, dayView) / Math.sqrt(this.exposureScale(frame));
-          this.programs.aurora.use().set(frame.uniforms).set(common3d).set({
+          aurProg.use().set(frame.uniforms).set(common3d).set({
             uMagAxis: axis, uMidnight: mid, uSunObj: sunObj,
             uAurora: [u.intensity * gain, (90 - u.latitude) * DEG, u.width, u.speed],
             uAurColor1: u.color, uAurColor2: u.color2, uAurColor3: u.color3, uAurSteps: [16, 22, 32, 48][clamp(q.cloudDetail ?? 2, 0, 3)],
@@ -2262,6 +2377,7 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
       this.rings.setParams(this.params.rings);
       if (paths.some((path) => /^(moons|display\.moons|camera)/.test(path))) this.moons.setList(this.params.moons, spec);
       if (paths.some((path) => path.startsWith('aurora'))) this.magnetic = this.magneticAxis(spec);
+      this.passes.sync(this.planState());
       this.needsRedraw = true;
       return true;
     }
@@ -2346,6 +2462,10 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
     }
   }
 
+  R.SURFACE_FS = SURFACE_FS;
+  R.COMPOSITE_FS = COMPOSITE_FS;
+  R.AURORA_FS = AURORA_FS;
+  R.COPY_FS = COPY_FS;
   R.Renderer = TerrestrialRenderer;
   WS.registerFamily('terrestrial', { create: (ctx, spec) => new TerrestrialRenderer(ctx, spec) });
 })();

@@ -248,14 +248,20 @@ void main() {
       canvas.addEventListener('webglcontextlost', (e) => {
         e.preventDefault();
         this.lost = true;
-        const error = new Error('The graphics context was lost, often because video memory ran out. Reload the page; a lower quality (add ?q=medium to the address) needs less.');
+        const active = this.glu.activeCompiles();
+        const msg = active.length
+          ? `The graphics context was lost while compiling shader "${active[0].name}" (${(active[0].ms / 1000).toFixed(1)}s). Your browser or GPU driver likely timed out compiling a complex shader. Reload in Safe Mode (?safe=1) to use lighter shaders.`
+          : 'The graphics context was lost (either video memory ran out or a shader/GPU operation timed out). Reload in Safe Mode (?safe=1) or try a lower quality (?q=medium).';
+        const error = new Error(msg);
+        error.contextLost = true;
         WS.reportError('context lost', error);
         window.__ws.fatal = error.message;
+        window.__ws.shaders = this.glu.compileStats();
         this.emit('error', error, 'context');
       });
       this.camera = new WS.core.OrbitCamera(canvas);
       this.quality = { ...(Object.hasOwn(QUALITY, opts.quality) ? QUALITY[opts.quality] : QUALITY.high) };
-      this.settings = { exposure: 1, bloom: 1, tonemap: 'agx', renderScale: 1, animate: true, timeScale: 1, sunAzimuth: null, sunElevation: null, vignette: 1, grain: 0, flare: 1, dynamicResolution: true, fade: 1, hud: 'off', hudStyle: 'survey', keptWorlds: null, worldMemoryGB: 4.5, skyOnly: false }; // fade: 0..1 multiplies the exposure (the cinematic director opens and closes a film with it)
+      this.settings = { exposure: 1, bloom: 1, tonemap: 'agx', renderScale: 1, animate: true, timeScale: 1, sunAzimuth: null, sunElevation: null, vignette: 1, grain: 0, flare: 1, dynamicResolution: true, fade: 1, hud: 'off', hudStyle: 'survey', keptWorlds: null, worldMemoryGB: 4.5, skyOnly: false, safeMode: !!opts.safeMode }; // fade: 0..1 multiplies the exposure (the cinematic director opens and closes a film with it)
       const engine = this;
       this.ctx = {
         engine, glu: this.glu, gl: this.glu.gl, queue: this.queue,
@@ -353,6 +359,7 @@ void main() {
       if ((this.quality.id === 'ultra' || this.quality.id === 'max') && !hold) this.drop('instance');
       this.creating = token;
       this.emit('loading', spec);
+      try { this.sky.prepare?.(spec); } catch (e) { WS.reportError('sky prepare', e); }
       let inst;
       try {
         inst = await def.create(this.ctx, spec);
@@ -603,7 +610,17 @@ void main() {
       if (previous) previous.governor.sample(now - previous.at, now, this.queue.pending() > 0);
       const animating = this.animating();
       if (animating) this.time += dt * this.settings.timeScale;
+      this.glu.pumpCompiles();
+      try { this.sky.update?.(); } catch (e) {
+        WS.reportError('sky', e);
+        if (e.contextLost) window.__ws.fatal = String(e.message || e);
+        this.emit('error', e, 'sky');
+      }
       this.queue.pump();
+      if (window.__ws) {
+        window.__ws.shaders = this.glu.compileStats();
+        window.__ws.passes = (this.instance || this.pending)?.passInfo?.() || null;
+      }
       for (const slot of ['instance', 'pending']) {
         if (!this[slot] || (slot === 'instance' && this.broken)) continue;
         try { if (this[slot].bakeError) throw this[slot].bakeError; this[slot].update?.(dt); } catch (e) { // report once, then stop driving the broken renderer

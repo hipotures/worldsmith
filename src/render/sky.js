@@ -503,7 +503,12 @@ void main() {
   class Sky {
     constructor(ctx) {
       this.ctx = ctx;
-      this.programs = {};             // 'classic' | 'cosmos' -> {bake, pixel}, compiled when first needed
+      this.programs = {};             // 'classic' -> {bake, pixel}
+      this.passProgs = new Map();
+      this.cosmosPixels = new Map();
+      this.scratch = null;
+      this.scratchSize = 0;
+      this.pendingBuild = null;
       this.mode = 'classic';
       this.cube = null;               // RGBA16F: rgb background radiance, a star density
       this.pop = null;                // cosmos only, RGBA8: rgb tint of the stars of that direction, a young / old bias
@@ -525,37 +530,188 @@ void main() {
       const glu = this.ctx.glu;
       if (mode === 'cosmos') {
         const C = WS.render.skyCosmos;
-        p = { bake: glu.screen(C.bakeSource(), { name: 'sky-bake-cosmos', defines: { SKY_BAKE: 1 } }), pixel: glu.screen(SKY_FS, { name: 'sky-cosmos', defines: { COSMOS: 1 } }) };
+        p = { bake: glu.screen(C.bakeSource(), { name: 'sky-bake-cosmos', defines: { SKY_BAKE: 1 } }), pixel: glu.screen(SKY_FS, { name: 'sky-cosmos', defines: { COSMOS: 1, HAS_LENS: 1 } }) };
       } else {
-        p = { bake: glu.screen(BAKE_FS, { name: 'sky-bake' }), pixel: glu.screen(SKY_FS, { name: 'sky' }) };
+        p = { bake: glu.screenSchedule(BAKE_FS, { name: 'sky-bake', priority: 1, heavy: true }), pixel: glu.screenSchedule(SKY_FS, { name: 'sky', priority: 1 }) };
       }
       return (this.programs[mode] = p);
     }
 
+    passProgram(pass) {
+      let p = this.passProgs.get(pass.name);
+      if (p) return p;
+      const glu = this.ctx.glu;
+      const src = WS.render.skyCosmos.passSource(pass);
+      p = glu.screenSchedule(src, { name: pass.name, defines: pass.hasLens ? { SKY_BAKE: 1 } : undefined, priority: 1, heavy: true });
+      this.passProgs.set(pass.name, p);
+      return p;
+    }
+
+    pixelProgram(mode, hasLens) {
+      if (mode !== 'cosmos') return this.programsFor('classic').pixel;
+      const key = hasLens ? 'cosmos-lens' : 'cosmos';
+      let p = this.cosmosPixels.get(key);
+      if (p) return p;
+      const defines = hasLens ? { COSMOS: 1, HAS_LENS: 1 } : { COSMOS: 1 };
+      p = this.ctx.glu.screenSchedule(SKY_FS, { name: hasLens ? 'sky-cosmos-lens' : 'sky-cosmos', defines, priority: 1, heavy: true });
+      this.cosmosPixels.set(key, p);
+      return p;
+    }
+
     /** the programs of the current mode, for tools that want to wait for their compilation */
-    allPrograms() { return Object.values(this.programs).flatMap((p) => [p.bake, p.pixel]); }
+    allPrograms() {
+      const list = Object.values(this.programs).flatMap((p) => [p.bake, p.pixel]);
+      list.push(...this.passProgs.values(), ...this.cosmosPixels.values());
+      return list;
+    }
+
+    ensureScratch(tileSize = 256) {
+      if (this.scratch && this.scratchSize === tileSize) return this.scratch;
+      if (this.scratch) for (const pair of this.scratch) for (const t of pair) t.dispose();
+      const glu = this.ctx.glu;
+      const pair = () => [
+        glu.texture2D({ width: tileSize, height: tileSize, format: 'rgba16f', filter: 'nearest' }),
+        glu.texture2D({ width: tileSize, height: tileSize, format: 'rgba16f', filter: 'nearest' }),   // float between passes: clamped only by the last
+      ];
+      this.scratch = [pair(), pair()];
+      this.scratchSize = tileSize;
+      return this.scratch;
+    }
+
+    runMultiPassTile(passProgs, targets, uniforms, face, size, x, y, w, h) {
+      const glu = this.ctx.glu, gl = glu.gl;
+      if (passProgs.length === 1) {
+        glu.framebuffer(targets, { face });
+        glu.resetState();
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(x, y, w, h);
+        passProgs[0].use().set(uniforms).set({ uFace: face, uFaceSize: size, uTileOrigin: [0, 0] });
+        glu.drawFullscreen();
+        gl.disable(gl.SCISSOR_TEST);
+        return;
+      }
+      const scratch = this.ensureScratch(Math.max(256, w, h));
+      for (let i = 0; i < passProgs.length; i++) {
+        const last = i === passProgs.length - 1;
+        const src = i > 0 ? scratch[(i - 1) & 1] : null;
+        if (last) {
+          glu.framebuffer(targets, { face });
+          glu.resetState();
+          gl.enable(gl.SCISSOR_TEST);
+          gl.scissor(x, y, w, h);
+          passProgs[i].use().set(uniforms).set({
+            uFace: face, uFaceSize: size, uTileOrigin: [0, 0],
+            uScratchOrigin: [x, y], uPrevL: src[0], uPrevP: src[1],
+          });
+          glu.drawFullscreen();
+          gl.disable(gl.SCISSOR_TEST);
+        } else {
+          const dst = scratch[i & 1];
+          glu.framebuffer(dst);
+          gl.viewport(0, 0, w, h);
+          glu.resetState();
+          const p = passProgs[i].use().set(uniforms).set({
+            uFace: face, uFaceSize: size, uTileOrigin: [x, y],
+          });
+          if (src) p.set({ uScratchOrigin: [0, 0], uPrevL: src[0], uPrevP: src[1] });
+          glu.drawFullscreen();
+        }
+      }
+    }
+
+    /** pre-warm sky programs for a spec without blocking */
+    prepare(spec) {
+      if (!spec) return;
+      const safe = !!this.ctx.settings?.safeMode;
+      const mode = (this.noCosmos || safe) ? 'classic' : (WS.render.skyCosmos && WS.gen.sky?.mode ? WS.gen.sky.mode(spec) : 'classic');
+      if (mode === 'cosmos') {
+        const layout = WS.render.skyCosmos.layout(spec, this.ctx);
+        const plan = WS.core.Passes.cosmosSkyPlan(layout, { safeMode: false });
+        for (const pass of plan.passes) this.passProgram(pass);
+        this.pixelProgram('cosmos', plan.hasLens);
+      } else {
+        this.programsFor('classic');
+      }
+    }
 
     /** called when a planet is shown, or when sky/star parameters change */
     configure(spec) {
       this.spec = spec;
-      // atlas thumbnails (small fixed render size) only need the preview resolution
       const fixed = this.ctx.engine?.sizeOverride;
       const size = Math.min(fixed && fixed.height <= 360 ? PREVIEW_SIZE : CUBE_SIZE[this.ctx.quality.id] || 1024, this.ctx.glu.maxCubeSize);
-      let mode = WS.render.skyCosmos && WS.gen.sky?.mode ? WS.gen.sky.mode(spec) : 'classic';
-      if (mode === 'cosmos' && !this.noCosmos) {
-        try { const p = this.programsFor('cosmos'); p.bake.check(); p.pixel.check(); }
-        catch (e) { this.noCosmos = true; WS.reportError('The cosmos sky cannot be built here; using the classic sky', e); }
-      }
-      if (this.noCosmos) mode = 'classic';
+      const safe = !!this.ctx.settings?.safeMode;
+      let mode = (this.noCosmos || safe) ? 'classic' : (WS.render.skyCosmos && WS.gen.sky?.mode ? WS.gen.sky.mode(spec) : 'classic');
       const layout = mode === 'cosmos' ? WS.render.skyCosmos.layout(spec, this.ctx) : skyLayout(spec);
-      this.mode = mode;
-      this.layout = layout;
-      const key = mode + ':' + layout.key + ':' + size;
-      if (key === this.key && this.cube) return;
+      const plan = mode === 'cosmos' ? WS.core.Passes.cosmosSkyPlan(layout, { safeMode: false }) : null;
+      // mode, layout, plan and pixel program change only in startBake, with the cube they belong to
+      const key = mode + ':' + layout.key + ':' + size + ':' + (plan ? plan.key : 'classic');
+      if (key === this.key && (this.cube || this.pendingBuild)) return;
       this.key = key;
       this.cancel();
+      const bakeProgs = mode === 'cosmos' ? plan.passes.map((p) => this.passProgram(p)) : [this.programsFor('classic').bake];
+      const pixelProg = this.pixelProgram(mode, plan?.hasLens);
+      const programs = [...bakeProgs, pixelProg];
+      const build = { key, mode, size, layout, plan, bakeProgs, pixelProg, programs, startedAt: performance.now() };
+      if (programs.every((p) => p.ready())) {
+        try {
+          programs.forEach((p) => p.check());
+          this.startBake(build);
+          return;
+        } catch (e) {
+          if (e.contextLost) throw e;
+          if (mode === 'cosmos') {
+            this.noCosmos = true;
+            this.key = null;
+            WS.reportError('The cosmos sky cannot be built here; using the classic sky', e);
+            this.configure(spec);
+            return;
+          }
+          throw e;
+        }
+      }
+      this.complete = false;
+      this.pendingBuild = build;
+    }
+
+    update() {
+      const b = this.pendingBuild;
+      if (!b) return;
+      if (b.programs.every((p) => p.ready())) {
+        try {
+          b.programs.forEach((p) => p.check());
+          this.pendingBuild = null;
+          this.startBake(b);
+          this.needsRedraw = true;
+        } catch (e) {
+          if (e.contextLost) throw e;
+          if (b.mode === 'cosmos') {
+            this.noCosmos = true;
+            this.pendingBuild = null;
+            this.key = null;
+            WS.reportError('The cosmos sky cannot be built here; using the classic sky', e);
+            this.configure(this.spec);
+            this.needsRedraw = true;
+          } else {
+            throw e;
+          }
+        }
+      } else if (b.mode === 'cosmos' && performance.now() - b.startedAt > 25000) {
+        this.noCosmos = true;
+        this.pendingBuild = null;
+        this.key = null;
+        WS.reportError('Cosmos sky compilation timed out; using the classic sky');
+        this.configure(this.spec);
+        this.needsRedraw = true;
+      }
+    }
+
+    startBake(b) {
+      const { mode, size, layout, bakeProgs } = b;
+      this.mode = mode;
+      this.layout = layout;
+      this.plan = b.plan;
+      this.pixelProg = b.pixelProg;
       const glu = this.ctx.glu;
-      const prog = this.programsFor(mode).bake;
       const cosmos = mode === 'cosmos';
       const t0 = performance.now();
       const targetsOf = (n) => (cosmos ? [glu.textureCube({ size: n, format: 'rgba16f', mipmaps: true }), glu.textureCube({ size: n, format: 'rgba8', mipmaps: true })] : [glu.textureCube({ size: n, format: 'rgba16f', mipmaps: true })]);
@@ -563,10 +719,14 @@ void main() {
       // 1. immediate low resolution bake so a sky is there from the first frame
       const preview = targetsOf(PREVIEW_SIZE);
       for (let face = 0; face < 6; face++) {
-        glu.framebuffer(preview, { face });
-        glu.resetState();
-        prog.use().set(bakeUniforms).set({ uFace: face, uFaceSize: PREVIEW_SIZE });
-        glu.drawFullscreen();
+        if (cosmos) {
+          this.runMultiPassTile(bakeProgs, preview, bakeUniforms, face, PREVIEW_SIZE, 0, 0, PREVIEW_SIZE, PREVIEW_SIZE);
+        } else {
+          glu.framebuffer(preview, { face });
+          glu.resetState();
+          bakeProgs[0].use().set(bakeUniforms).set({ uFace: face, uFaceSize: PREVIEW_SIZE });
+          glu.drawFullscreen();
+        }
       }
       preview.forEach((t) => t.generateMipmaps());
       this.swap(preview);
@@ -578,28 +738,83 @@ void main() {
       this.pendingCube = full[0];
       this.pendingPop = full[1] || null;
       const tasks = [];
-      const queue = { push: (run, o = {}) => tasks.push({ run, cost: o.cost ?? 1, owner: o.owner ?? null, barrier: !!o.barrier }) };
-      glu.bakeCube({
-        queue, owner: this, program: prog, targets: full, uniforms: bakeUniforms, tile: 256, cost: layout.cost ?? 3,
-        onDone: () => {
-          if (this.pendingCube !== full[0]) return;
-          this.pendingCube = null;
-          this.pendingPop = null;
-          this.swap(full);
-          this.complete = true;
-          this.needsRedraw = true;
-          if (this.bakeInfo) this.bakeInfo.ms = performance.now() - t0;
-        },
-      });
+      const tile = 256;
+      const cost = layout.cost ?? 3;
+      if (cosmos) {
+        for (let face = 0; face < 6; face++) {
+          for (let y = 0; y < size; y += tile) {
+            for (let x = 0; x < size; x += tile) {
+              const w = Math.min(tile, size - x), h = Math.min(tile, size - y);
+              tasks.push({
+                run: () => this.runMultiPassTile(bakeProgs, full, bakeUniforms, face, size, x, y, w, h),
+                cost: cost * (w * h) / (512 * 512),
+                owner: this,
+                barrier: false,
+              });
+            }
+          }
+        }
+        tasks.push({
+          run: () => {
+            if (this.pendingCube !== full[0]) return;
+            full.forEach((t) => t.generateMipmaps());
+            this.pendingCube = null;
+            this.pendingPop = null;
+            this.swap(full);
+            this.complete = true;
+            this.needsRedraw = true;
+            if (this.bakeInfo) this.bakeInfo.ms = performance.now() - t0;
+          },
+          cost: 0.1,
+          owner: this,
+          barrier: true,
+        });
+      } else {
+        const queue = { push: (run, o = {}) => tasks.push({ run, cost: o.cost ?? 1, owner: o.owner ?? null, barrier: !!o.barrier }) };
+        glu.bakeCube({
+          queue, owner: this, program: bakeProgs[0], targets: full, uniforms: bakeUniforms, tile, cost,
+          onDone: () => {
+            if (this.pendingCube !== full[0]) return;
+            this.pendingCube = null;
+            this.pendingPop = null;
+            this.swap(full);
+            this.complete = true;
+            this.needsRedraw = true;
+            if (this.bakeInfo) this.bakeInfo.ms = performance.now() - t0;
+          },
+        });
+      }
       const q = this.ctx.queue;
       if (Array.isArray(q.tasks)) q.tasks.unshift(...tasks);
       else tasks.forEach((t) => q.push(t.run, t));
     }
 
-    isComplete() { return this.complete; }
+    isComplete() { return this.complete && !this.pendingBuild; }
 
     /** run the remaining bake tiles right now (offline captures render while the queue is not being pumped) */
     finish() {
+      if (this.pendingBuild) {
+        const b = this.pendingBuild;
+        this.pendingBuild = null;
+        try {
+          b.programs.forEach((p) => p.check());
+          this.startBake(b);
+        } catch (e) {
+          if (e.contextLost) throw e;
+          if (b.mode === 'cosmos') {
+            this.noCosmos = true;
+            this.key = null;
+            WS.reportError('The cosmos sky cannot be built here; using the classic sky', e);
+            this.configure(this.spec);
+            if (this.pendingBuild) {
+              const fb = this.pendingBuild;
+              this.pendingBuild = null;
+              fb.programs.forEach((p) => p.check());
+              this.startBake(fb);
+            }
+          } else throw e;
+        }
+      }
       const q = this.ctx.queue;
       const mine = (q.tasks || []).filter((t) => t.owner === this);
       if (!mine.length) return;
@@ -620,6 +835,7 @@ void main() {
     }
 
     cancel() {
+      this.pendingBuild = null;
       this.ctx.queue.clear(this);
       for (const k of ['pendingCube', 'pendingPop']) if (this[k]) { this[k].dispose(); this[k] = null; }
     }
@@ -634,7 +850,9 @@ void main() {
 
     render(frame) {
       // both paths bake (binding their own framebuffers), so the frame target is restored afterwards
-      if (!this.cube) { this.configure(frame.spec); frame.bindTarget(); }
+      if (!this.cube && !this.pendingBuild) { this.configure(frame.spec); frame.bindTarget(); }
+      if (this.pendingBuild && this.ctx.engine?.suspended) { this.finish(); frame.bindTarget(); }
+      if (!this.cube || !this.pixelProg?.ready()) return;
       if (!this.complete && this.ctx.engine?.suspended) { this.finish(); frame.bindTarget(); }
       const glu = this.ctx.glu;
       const spec = frame.spec;
@@ -650,7 +868,7 @@ void main() {
       const extra = cosmos ? WS.render.skyCosmos.frameUniforms(this, frame, { pixelAngle, resScale }) : {};
       const starsOn = !cosmos || this.layout.description.layers.includes('stars');   // the development filter (spec.sky.layers) can switch the stars off
       // what the modules laid out for the bake is also set here, wherever the per-pixel program declares the same name (the lens, the stars)
-      this.programsFor(this.mode).pixel.use().set(frame.uniforms).set(cosmos ? this.layout.uniforms : {}).set({
+      this.pixelProg.use().set(frame.uniforms).set(cosmos ? this.layout.uniforms : {}).set({
         uSkyCube: this.cube,
         uSkyPop: this.pop,
         uSkyLod: lod,
@@ -729,6 +947,7 @@ void main() {
     dispose() {
       this.cancel();
       for (const k of ['cube', 'pop']) if (this[k]) { this[k].dispose(); this[k] = null; }
+      if (this.scratch) { for (const pair of this.scratch) for (const t of pair) t.dispose(); this.scratch = null; }
       this.key = null;
     }
   }
@@ -755,5 +974,7 @@ void main() {
   WS.render.starAppearance = starAppearance;
   WS.render.companion = companion;
   WS.render.companionDirection = companionDirection;
+  WS.render.SKY_FS = SKY_FS;
+  WS.render.CLASSIC_SKY_BAKE_FS = BAKE_FS;
   WS.render.Sky = Sky;
 })();
