@@ -39,7 +39,7 @@ Switches (spec fields, and the URL parameters of `tools/sky-lab.mjs` / the page 
                                   skyLensBake(d0, r, a)  lens.js     what the lens itself shows (the disc round a black hole)
                                   cube0 = RGBA16F (a.L, a.dens)       cube1 = RGBA8 a.pop
  PER PIXEL (every frame, sky.js SKY_FS)
-   rd = view ray;  col = textureLod(uSkyCube, rd, uSkyLod).rgb  +  skyStarsPixel(rd)  [+ the star disc and corona]
+   rd = view ray;  col = textureLod(uSkyCube, rd, uSkyLod).rgb  +  skyStarsPixel(rd)    (then the star disc and corona, blended over it as a pass of their own)
  then the world is drawn over it, then bloom / flare / AgX tone mapping / vignette / FXAA / dither (src/render/post.js).
 ```
 

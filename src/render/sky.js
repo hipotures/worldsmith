@@ -5,8 +5,9 @@
 //     clouds, distant galaxies and open clusters, into an RGBA16F cube map (world-space directions). A 256^2 preview
 //     is rendered immediately, the full resolution follows through ctx.queue (tiles, front of the queue).
 //  2. PER PIXEL (every frame): five layers of point stars with a blackbody colour mix (analytically anti-aliased
-//     Gaussian PSF, ~1 px, no shimmer), soft glints on the brightest, and the star: limb-darkened disc,
-//     granulation / spots when large, chromosphere, prominences and corona, in HDR so the bloom stage picks it up.
+//     Gaussian PSF, ~1 px, no shimmer), soft glints on the brightest.  The star is blended over that as its own pass
+//     (SUN_FS, one draw per disc): limb-darkened disc, granulation / spots when large, chromosphere, prominences and
+//     corona, in HDR so the bloom stage picks it up.
 //
 // Public helpers for other renderers (engine.sky):
 //   sky.cube          samplerCube, RGBA16F with full mips, world-space direction. rgb = linear HDR background radiance
@@ -220,7 +221,7 @@ void main() {
 `;
 
   // ---------------------------------------------------------------------------------------------------------------
-  // Per-pixel sky: baked background + point stars + the central star.
+  // Per-pixel sky: baked background + point stars (the central star is drawn over it, see SUN_FS).
   const SKY_FS = `
 #include "frame"
 #include "color"
@@ -229,16 +230,38 @@ void main() {
 uniform samplerCube uSkyCube;
 uniform float uSkyLod, uPixelAngle;
 uniform float uStarDensity, uStarGain, uStarSigma, uResScale;
-uniform uint uStarSeed, uSunSeed;
-uniform float uSunOn, uSunDraw, uSunPx, uSunTemp;
-uniform vec3 uSunRad;
-uniform float uSun2On, uSun2Draw, uSun2Px;       // the companion sun, when there is one (spec.star2): a second disc and corona, no light of its own
-uniform vec3 uSun2Rad, uSun2Dir;
+uniform uint uStarSeed;
 out vec4 o;
 uniform samplerCube uSkyPop;   // cosmos only: the population of the direction: rgb = tint of its stars (reddening), a = bias towards young (1) or old (0) stars
 #include "skystars"            // per-pixel stars: stars(rd), the classic ones, and skyStarsPixel(rd), the cosmos ones (src/render/sky-stars.js)
 
-// ---- the central star -------------------------------------------------------------------------------------------
+void main() {
+  // unjittered pixel-centre ray: stars and disc are anti-aliased analytically and stay crisp when accumulating
+  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;
+  vec3 rd = normalize(uCamForward + ndc.x * uAspect * uTanHalfFov * uCamRight + ndc.y * uTanHalfFov * uCamUp);
+  vec3 col = textureLod(uSkyCube, rd, uSkyLod).rgb;
+#ifdef COSMOS
+  col += skyStarsPixel(rd);
+#else
+  col += stars(rd);
+#endif
+  o = vec4(col, 1.0);
+}
+`;
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // The central star (and a companion), blended over the per-pixel sky as a pass of its own, one draw for each disc.
+  // Inside the sky program, inlined once for each sun, it made that program three times larger and slow shader
+  // compilers (Direct3D's, which browsers use on Windows) took seconds longer over it.
+  const SUN_FS = `
+#include "frame"
+#include "color"
+#include "noise"
+uniform float uPixelAngle, uSunTemp;
+uniform uint uSunSeed;
+uniform float uDiscDraw, uDiscPx;
+uniform vec3 uDiscDir, uDiscRad;
+out vec4 o;
 #include "starlimb"
 
 // photosphere texture in the star's own frame (n = unit surface point)
@@ -296,21 +319,22 @@ float prominences(vec2 dir, float z, float t) {
   return sum + hedge * site * 0.9;
 }
 
-vec3 starDisc(vec3 rd, vec3 bg, vec3 sDir, float sDraw, float sPx, vec3 sRad) {
+// the disc and its glow as a layer over what is behind: rgb = light added (premultiplied), a = share of the background it hides
+vec4 starDisc(vec3 rd, vec3 sDir, float sDraw, float sPx, vec3 sRad) {
   float c = dot(rd, sDir);
-  if (c < 0.2) return bg;
+  if (c < 0.2) return vec4(0.0);
   vec3 t1 = normalize(cross(abs(sDir.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), sDir));
   vec3 t2 = cross(sDir, t1);
   vec2 q = vec2(dot(rd, t1), dot(rd, t2));
   float sinA = length(q);
   float h = atan(sinA, c) / sDraw;      // 1 at the limb
-  if (h > 26.0) return bg;
+  if (h > 26.0) return vec4(0.0);
   float aa = uPixelAngle / sDraw;
   float cover = saturate((1.0 - h) / aa + 0.5);
   vec2 dir = q / max(sinA, 1e-7);
   float lum = luma(sRad);
   vec3 tint = sRad / max(lum, 1e-4);
-  vec3 col = bg;
+  vec3 col = vec3(0.0);
   if (cover > 0.0) {
     float x = min(h, 1.0);
     float mu = sqrt(max(1.0 - x * x, 0.0));
@@ -324,7 +348,7 @@ vec3 starDisc(vec3 rd, vec3 bg, vec3 sDir, float sDraw, float sPx, vec3 sRad) {
     col = mix(col, sRad * surf, cover);
   }
   float outside = 1.0 - cover;
-  if (outside <= 0.0) return col;
+  if (outside <= 0.0) return vec4(col, cover);
   float glowLum = max(lum, 5.0);
   float hh = max(h, 1.0);
   float t = uTime * 0.012;
@@ -356,22 +380,14 @@ vec3 starDisc(vec3 rd, vec3 bg, vec3 sDir, float sDraw, float sPx, vec3 sRad) {
     float prom = prominences(dir, hh - 1.0, t);
     corona += vec3(1.0, 0.17, 0.14) * glowLum * big * (rim * 0.14 * fibre + prom * 0.16);
   }
-  return col + corona * outside;
+  return vec4(col + corona * outside, cover);
 }
 
 void main() {
-  // unjittered pixel-centre ray: stars and disc are anti-aliased analytically and stay crisp when accumulating
+  // the unjittered pixel-centre ray of the sky pass
   vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;
   vec3 rd = normalize(uCamForward + ndc.x * uAspect * uTanHalfFov * uCamRight + ndc.y * uTanHalfFov * uCamUp);
-  vec3 col = textureLod(uSkyCube, rd, uSkyLod).rgb;
-#ifdef COSMOS
-  col += skyStarsPixel(rd);
-#else
-  col += stars(rd);
-#endif
-  if (uSunOn > 0.5) col = starDisc(rd, col, uSunDir, uSunDraw, uSunPx, uSunRad);
-  if (uSun2On > 0.5) col = starDisc(rd, col, uSun2Dir, uSun2Draw, uSun2Px, uSun2Rad);
-  o = vec4(col, 1.0);
+  o = starDisc(rd, uDiscDir, uDiscDraw, uDiscPx, uDiscRad);
 }
 `;
 
@@ -547,6 +563,11 @@ void main() {
       return p;
     }
 
+    /** the program of the sun discs, the same for every kind of sky */
+    sunProgram() {
+      return this.sunProg || (this.sunProg = WS.core.Passes.screenSchedule(this.ctx.glu, SUN_FS, { name: 'sky-sun', priority: 1 }));
+    }
+
     pixelProgram(mode, hasLens) {
       if (mode !== 'cosmos') return this.programsFor('classic').pixel;
       const key = hasLens ? 'cosmos-lens' : 'cosmos';
@@ -561,7 +582,7 @@ void main() {
     /** the programs of the current mode, for tools that want to wait for their compilation */
     allPrograms() {
       const list = Object.values(this.programs).flatMap((p) => [p.bake, p.pixel]);
-      list.push(...this.passProgs.values(), ...this.cosmosPixels.values());
+      list.push(...this.passProgs.values(), ...this.cosmosPixels.values(), ...(this.sunProg ? [this.sunProg] : []));
       return list;
     }
 
@@ -622,6 +643,7 @@ void main() {
     /** pre-warm sky programs for a spec without blocking */
     prepare(spec) {
       if (!spec) return;
+      this.sunProgram();
       const mode = this.noCosmos ? 'classic' : (WS.render.skyCosmos && WS.gen.sky?.mode ? WS.gen.sky.mode(spec) : 'classic');
       if (mode === 'cosmos') {
         const layout = WS.render.skyCosmos.layout(spec, this.ctx);
@@ -648,7 +670,7 @@ void main() {
       this.cancel();
       const bakeProgs = mode === 'cosmos' ? plan.passes.map((p) => this.passProgram(p)) : [this.programsFor('classic').bake];
       const pixelProg = this.pixelProgram(mode, plan?.hasLens);
-      const programs = [...bakeProgs, pixelProg];
+      const programs = [...bakeProgs, pixelProg, this.sunProgram()];
       const build = { key, mode, size, layout, plan, bakeProgs, pixelProg, programs, startedAt: performance.now() };
       if (programs.every((p) => p.ready())) {
         try {
@@ -877,16 +899,31 @@ void main() {
         uStarSigma: clamp(0.56 * Math.pow(frame.height / 1100, 0.45), 0.55, 0.95),
         uResScale: resScale,
         uStarSeed: this.layout.starSeed,
-        uSunSeed: (spec.noiseSeed ^ 0x2f6e2b1) >>> 0,
-        uSunOn: sun.visible ? 1 : 0,
-        uSunDraw: sun.drawRadius,
-        uSunPx: sun.pixelRadius,
-        uSunTemp: sun.temperature,
-        uSunRad: sun.radiance,
         ...extra,
-        ...this.companionUniforms(spec, frame, cam.tanHalfFov),
       });
       glu.drawFullscreen();
+      this.drawSuns(frame, sun, pixelAngle);
+    }
+
+    /**
+     * The central star and its companion, blended over the sky just drawn. A disc whose glow (26 radii) cannot reach the
+     * view is not drawn at all.
+     */
+    drawSuns(frame, sun, pixelAngle) {
+      const glu = this.ctx.glu, prog = this.sunProg;
+      if (!prog?.ready()) return;
+      const u = frame.uniforms;
+      const two = this.companionUniforms(frame.spec, frame, frame.camera.tanHalfFov);
+      const discs = [];
+      if (sun.visible) discs.push({ uDiscDir: u.uSunDir, uDiscDraw: sun.drawRadius, uDiscPx: sun.pixelRadius, uDiscRad: sun.radiance });
+      if (two.uSun2On) discs.push({ uDiscDir: two.uSun2Dir, uDiscDraw: two.uSun2Draw, uDiscPx: two.uSun2Px, uDiscRad: two.uSun2Rad });
+      const corner = Math.atan(u.uTanHalfFov * Math.hypot(u.uAspect, 1)) + 0.05;   // rad from the view axis to its corners
+      const near = discs.filter((d) => Math.acos(clamp(v3.dot(u.uCamForward, d.uDiscDir), -1, 1)) < corner + 26 * d.uDiscDraw);
+      if (!near.length) return;
+      glu.blend('premultiplied');
+      prog.use().set(u).set({ uPixelAngle: pixelAngle, uSunSeed: (frame.spec.noiseSeed ^ 0x2f6e2b1) >>> 0, uSunTemp: sun.temperature });
+      for (const disc of near) { prog.set(disc); glu.drawFullscreen(); }
+      glu.blend('none');
     }
 
     /**
@@ -915,6 +952,28 @@ void main() {
       glu.resetState();
       this.panoramaProgram.use().set({ uCube: this.cube, uExposure: exposure, uLod: lod, uSize: [width, height] });
       glu.drawFullscreen();
+      this.drawSuns(frame, sun, pixelAngle);
+    }
+
+    /**
+     * The central star and its companion, blended over the sky just drawn. A disc whose glow (26 radii) cannot reach the
+     * view is not drawn at all.
+     */
+    drawSuns(frame, sun, pixelAngle) {
+      const glu = this.ctx.glu, prog = this.sunProg;
+      if (!prog?.ready()) return;
+      const u = frame.uniforms;
+      const two = this.companionUniforms(frame.spec, frame, frame.camera.tanHalfFov);
+      const discs = [];
+      if (sun.visible) discs.push({ uDiscDir: u.uSunDir, uDiscDraw: sun.drawRadius, uDiscPx: sun.pixelRadius, uDiscRad: sun.radiance });
+      if (two.uSun2On) discs.push({ uDiscDir: two.uSun2Dir, uDiscDraw: two.uSun2Draw, uDiscPx: two.uSun2Px, uDiscRad: two.uSun2Rad });
+      const corner = Math.atan(u.uTanHalfFov * Math.hypot(u.uAspect, 1)) + 0.05;   // rad from the view axis to its corners
+      const near = discs.filter((d) => Math.acos(clamp(v3.dot(u.uCamForward, d.uDiscDir), -1, 1)) < corner + 26 * d.uDiscDraw);
+      if (!near.length) return;
+      glu.blend('premultiplied');
+      prog.use().set(u).set({ uPixelAngle: pixelAngle, uSunSeed: (frame.spec.noiseSeed ^ 0x2f6e2b1) >>> 0, uSunTemp: sun.temperature });
+      for (const disc of near) { prog.set(disc); glu.drawFullscreen(); }
+      glu.blend('none');
     }
 
     /**
@@ -973,6 +1032,7 @@ void main() {
   WS.render.companion = companion;
   WS.render.companionDirection = companionDirection;
   WS.render.SKY_FS = SKY_FS;
+  WS.render.SUN_FS = SUN_FS;
   WS.render.CLASSIC_SKY_BAKE_FS = BAKE_FS;
   WS.render.Sky = Sky;
 })();

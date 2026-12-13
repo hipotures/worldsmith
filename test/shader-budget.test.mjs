@@ -20,8 +20,6 @@ const OVER = {
   'surface-closeup': 48000,             // optional, compiled when the camera comes near, falls back to the orbit program
   'surface-orbit': 28000,
   'composite': 34000,
-  'sky-classic-pixel': 38000,
-  'sky-cosmos-pixel': 35000,
 };
 const limit = (name) => OVER[name] ?? BUDGET;
 const terrestrial = () => WS.gen.visibleTypes().filter((t) => t.family === 'terrestrial');
@@ -53,6 +51,8 @@ test('the render and sky programs stay within their ceilings', () => {
   check('sky-classic-bake', size(R.CLASSIC_SKY_BAKE_FS));
   check('sky-classic-pixel', size(R.SKY_FS));
   check('sky-cosmos-pixel', size(R.SKY_FS, { COSMOS: 1 }));
+  check('sky-cosmos-lens-pixel', size(R.SKY_FS, { COSMOS: 1, HAS_LENS: 1 }));
+  check('sky-sun', size(R.SUN_FS));
   check('composite', size(R.terrestrial.COMPOSITE_FS));
   for (const t of terrestrial()) {
     const spec = WS.gen.createSpec(t.id, 7, {});
