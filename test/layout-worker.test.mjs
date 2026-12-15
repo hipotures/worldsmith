@@ -47,6 +47,47 @@ test('embedded terrain worker preserves layout buffers and coast distances', asy
       assert.equal(crustAt(dir), coast(dir));
     }
   }
+  const programs = [];
+  WS.render.Engine = class {
+    ctx = {};
+    queue = {};
+    settings = {};
+    instance = { isComplete: () => true };
+    glu = {
+      ext: { parallel: {} }, compiling: new Set(), compileQueue: [], programs: new Map(),
+      pumpCompiles() {},
+      screenSchedule(source, opts) { programs.push(opts.name); return { checked: false }; },
+    };
+    clearStash() {}
+    invalidate() {}
+    async load(spec) {
+      baker.ctx = this.ctx;
+      this.layout = await baker.buildLayout(T.applyDefaults(WS.gen.clone(spec)));
+      return true;
+    }
+  };
+  vm.runInNewContext(readFileSync(path.join(root, 'src/embed.js'), 'utf8'),
+    { window: { WS }, requestAnimationFrame: () => 1, cancelAnimationFrame() {} });
+  const viewer = WS.embed.createViewer({});
+  viewer.start();
+  viewer.queuePrewarm('desert', 123, {});
+  const old = viewer.engine.ctx.preparedLayout;
+  viewer.queuePrewarm('badlands', 781704, { moons: [] });
+  assert.equal(await old.result, null);
+  const job = viewer.engine.ctx.preparedLayout;
+  assert.equal(viewer.pumpPrewarm(), true);
+  assert.equal(viewer.pumpPrewarm(), false);
+  assert.deepEqual(programs, ['terra-elevation', 'terra-surface', 'terra-clouds']);
+  viewer.clearStash();
+  await viewer.load('badlands', 781704, { moons: [] });
+  assert.equal(viewer.engine.layout, await job.result);
+  assert.ok(baker.info.timings.layoutPrefetched > 0);
+  assert.equal(viewer.engine.ctx.preparedLayout, null);
+  viewer.queuePrewarm('desert', 123, {});
+  const mismatch = viewer.engine.ctx.preparedLayout;
+  await viewer.load('tholin-mosaic', 456, {});
+  assert.equal(await mismatch.result, null);
+  assert.equal(viewer.engine.ctx.preparedLayout, null);
   const pending = baker.buildLayout(WS.gen.createSpec('desert', 1));
   baker.disposed = true;
   baker.cancelLayout();

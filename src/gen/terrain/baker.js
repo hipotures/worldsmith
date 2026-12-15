@@ -230,6 +230,40 @@ void main() {
   // ---------------------------------------------------------------------------------------------------- Baker
   const CANCEL = { cancelled: true };
 
+  // Include all CPU geology inputs, including overrides, when reusing a hover job.
+  const layoutKey = s => JSON.stringify([s.typeId, s.seed, s.noiseSeed, s.terrain, s.ocean, s.climate]);
+
+  T.startLayout = function (spec) {
+    if (!T.layoutWorkerSource || typeof Worker === 'undefined' ||
+        !(spec.terrain.continents.enabled || spec.terrain.tectonics.enabled)) return null;
+    let url, worker, cancel;
+    const result = new Promise((resolve, reject) => {
+      cancel = () => resolve(null);
+      url = URL.createObjectURL(new Blob([T.layoutWorkerSource], { type: 'text/javascript' }));
+      worker = new Worker(url);
+      worker.onmessage = e => resolve(e.data);
+      worker.onerror = worker.onmessageerror = reject;
+      worker.postMessage(spec);
+    }).then(layout => {
+      if (!layout) return null;
+      // The first texture stores continental distance in its red channel.
+      const area = layout.size ** 2;
+      layout.crustAt = layout.crustAt ? dir => {
+        const cell = T.tectonicCell(dir, layout.size);
+        return layout.faces[0][Math.floor(cell / area)][4 * (cell % area)];
+      } : null;
+      return layout;
+    }).catch(err => {
+      // Speculation must never cause synchronous geology on the UI thread.
+      console.warn('Terrain worker unavailable', err);
+      return null;
+    }).finally(() => {
+      worker?.terminate();
+      if (url) URL.revokeObjectURL(url);
+    });
+    return { key: layoutKey(spec), result, cancel };
+  };
+
   class Baker {
     constructor(ctx, spec, owner) {
       this.ctx = ctx;
@@ -446,37 +480,20 @@ void main() {
     }
 
     async buildLayout(spec) {
-      // Only planets with a tectonic grid warrant starting a worker.
-      if (!T.layoutWorkerSource || typeof Worker === 'undefined' ||
-          !(spec.terrain.continents.enabled || spec.terrain.tectonics.enabled)) {
-        return T.buildLayout(spec);
-      }
-      let url, worker;
+      const prepared = this.ctx?.preparedLayout;
+      const hit = prepared && prepared.key === layoutKey(spec);
+      if (hit) this.ctx.preparedLayout = null;
+      const job = hit ? prepared : T.startLayout(spec);
+      if (!job) return T.buildLayout(spec);
       try {
-        url = URL.createObjectURL(new Blob([T.layoutWorkerSource], { type: 'text/javascript' }));
-        worker = new Worker(url);
-        const layout = await new Promise((resolve, reject) => {
-          this.cancelLayout = () => reject(CANCEL);
-          worker.onmessage = (e) => resolve(e.data);
-          worker.onerror = worker.onmessageerror = reject;
-          worker.postMessage(spec);
-        });
-        // Face 0..5 of the first texture stores the continental distance in red.
-        const area = layout.size ** 2;
-        layout.crustAt = layout.crustAt ? (dir) => {
-          const cell = T.tectonicCell(dir, layout.size);
-          return layout.faces[0][Math.floor(cell / area)][4 * (cell % area)];
-        } : null;
-        this.mark('layoutWorker');
-        return layout;
-      } catch (err) {
+        this.cancelLayout = job.cancel;
+        const layout = await job.result;
         this.check();
-        console.warn('Terrain worker unavailable, using synchronous layout', err);
-        return T.buildLayout(spec);
+        if (!layout) return T.buildLayout(spec);
+        this.mark(hit ? 'layoutPrefetched' : 'layoutWorker');
+        return layout;
       } finally {
         this.cancelLayout = null;
-        worker?.terminate();
-        if (url) URL.revokeObjectURL(url);
       }
     }
 
