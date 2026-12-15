@@ -70,13 +70,13 @@ test('idle warmup schedules matching terrain sources only on parallel compilers'
   assert.equal(viewer.pumpPrewarm(), true);
   assert.equal(drawCount, 1, 'no second draw while the fence is pending');
   ready = true;
-  for (let n = 0; n < 6; n++) assert.equal(viewer.pumpPrewarm(), true);
+  for (let n = 0; n < 10; n++) assert.equal(viewer.pumpPrewarm(), true);
   assert.equal(viewer.pumpPrewarm(), false);
-  assert.equal(sources.length, 6);
-  assert.equal(drawCount, 6);
-  assert.equal(deleted, 6);
-  assert.equal(released, 22);
-  assert.equal(viewer.getDiagnostics().warmDraws.length, 6);
+  assert.equal(sources.length, 9);
+  assert.equal(drawCount, 9);
+  assert.equal(deleted, 9);
+  assert.equal(released, 34);
+  assert.equal(viewer.getDiagnostics().warmDraws.length, 9);
   const T = WS.gen.terrain;
   for (const [i, id, seed] of [[0, 'desert', 53030], [3, 'jasper-marble', 56601]]) {
     const s = WS.gen.createSpec(id, seed);
@@ -88,6 +88,17 @@ test('idle warmup schedules matching terrain sources only on parallel compilers'
     const clouds = T.cloudSource(s, T.composeFeatures(f, 'clouds'));
     assert.equal(sources[i + 2][0] === clouds.source, true);
     assert.equal(sources[i + 2][1], JSON.stringify(clouds.defines));
+  }
+  for (const seed of [950996, 838508, 564643]) {
+    const s = WS.gen.createSpec('fungal', seed);
+    const f = T.resolveFeatures(s);
+    assert.ok(T.surfaceHasEmissive(s, f) && T.surfaceHasLights(s, f) && T.cloudUsesTint(s));
+    assert.deepEqual(targets[7], ['srgb8a8', 'rgba8', 'r11g11b10f', 'srgb8a8']);
+    assert.ok(sources[6][0] === T.elevationSource(T.elevationModules(s), T.composeFeatures(f, 'elevation')));
+    const surface = T.surfaceSource(s, T.composeFeatures(f, 'surface'));
+    const clouds = T.cloudSource(s, T.composeFeatures(f, 'clouds'));
+    assert.ok(sources[7][0] === surface.source && sources[7][1] === JSON.stringify(surface.defines));
+    assert.ok(sources[8][0] === clouds.source && sources[8][1] === JSON.stringify(clouds.defines));
   }
   for (const id of ['rust-desert', 'boreal', 'olive-marble', 'super-earth']) {
     const s = WS.gen.createSpec(id, 42);
@@ -112,7 +123,7 @@ test('idle warmup schedules matching terrain sources only on parallel compilers'
   viewer.queuePrewarm('badlands', 21049, {});
   assert.equal(viewer.pumpPrewarm(), true);
   assert.equal(viewer.pumpPrewarm(), false);
-  assert.equal(drawCount, 9);
+  assert.equal(drawCount, 12);
 });
 
 test('coarse terrain tasks can precede full sky tiles without reversing face order', () => {
