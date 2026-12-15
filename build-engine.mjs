@@ -59,6 +59,13 @@ for (const src of scripts) {
 }
 if (failed) process.exit(1);
 
+// Keep the embed self-contained, including the CPU-only terrain worker.
+const worker = ['const window = { WS: { core: {}, gen: {}, glsl: {} } };',
+  ...['core/math', 'core/rng', 'gen/terrain/hydrology', 'gen/terrain/shaders-elevation', 'layout-worker']
+    .map((name) => readFileSync(path.join(root, 'src', name + '.js'), 'utf8')),
+].join('\n');
+new vm.Script(worker);
+parts.push(`window.WS.gen.terrain.layoutWorkerSource = ${JSON.stringify(worker)};\n`);
 const bundle = parts.join('');
 mkdirSync(path.dirname(outFile), { recursive: true });
 writeFileSync(outFile, bundle, 'utf8');

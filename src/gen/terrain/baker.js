@@ -267,6 +267,7 @@ void main() {
     dispose() {
       if (this.disposed) return;
       this.disposed = true;
+      this.cancelLayout?.();
       this.dropFbos(this.live);
       for (const r of this.live) r.dispose();
       this.live.clear();
@@ -443,6 +444,41 @@ void main() {
       return { manager, finish };
     }
 
+    async buildLayout(spec) {
+      // Only planets with a tectonic grid warrant starting a worker.
+      if (!T.layoutWorkerSource || typeof Worker === 'undefined' ||
+          !(spec.terrain.continents.enabled || spec.terrain.tectonics.enabled)) {
+        return T.buildLayout(spec);
+      }
+      let url, worker;
+      try {
+        url = URL.createObjectURL(new Blob([T.layoutWorkerSource], { type: 'text/javascript' }));
+        worker = new Worker(url);
+        const layout = await new Promise((resolve, reject) => {
+          this.cancelLayout = () => reject(CANCEL);
+          worker.onmessage = (e) => resolve(e.data);
+          worker.onerror = worker.onmessageerror = reject;
+          worker.postMessage(spec);
+        });
+        // Face 0..5 of the first texture stores the continental distance in red.
+        const area = layout.size ** 2;
+        layout.crustAt = layout.crustAt ? (dir) => {
+          const cell = T.tectonicCell(dir, layout.size);
+          return layout.faces[0][Math.floor(cell / area)][4 * (cell % area)];
+        } : null;
+        this.mark('layoutWorker');
+        return layout;
+      } catch (err) {
+        this.check();
+        console.warn('Terrain worker unavailable, using synchronous layout', err);
+        return T.buildLayout(spec);
+      } finally {
+        this.cancelLayout = null;
+        worker?.terminate();
+        if (url) URL.revokeObjectURL(url);
+      }
+    }
+
     /** programs, CPU layout and the static data textures shared by every stage; `extra` programs compile alongside */
     async prepare(extra = null) {
       const spec = this.spec, glu = this.glu;
@@ -452,7 +488,9 @@ void main() {
       const extraSet = extra ? extra(features, modules) : null;   // { manager, finish } as well
       await new Promise((r) => setTimeout(r, 0));
       this.check();
-      const layout = T.buildLayout(spec);      // CPU work overlaps the parallel shader compilation
+      this.mark('layoutStart');
+      const layout = await this.buildLayout(spec);
+      this.check();
       this.layout = layout;                    // renderers reuse it (storm placement: T.cloudStorms(spec, layout))
       this.mark('layout');
       await Promise.all([set.manager.whenReady(), extraSet ? extraSet.manager.whenReady() : null]);
@@ -580,9 +618,11 @@ void main() {
       const elev = this.cube('r32f', H);
       // same attachment layout as the final pass, so the driver builds only one pipeline for this large shader
       const scratch = [0, 1, 2, 3, 4].map(() => this.cube('rgba8', H));
+      this.mark(`baseStart${H}`);
       await this.bake(this.programs.elevation, [elev, ...scratch], this.elevationUniforms(shared, 0, H), { cost: 2.5, tile: 256, weight: weight * 0.3 });
       this.check();
       this.release(...scratch);
+      this.mark(`baseSubmitted${H}`);
       const data = await this.readCube(elev);
       this.check();
       this.mark(`base${H}`);
