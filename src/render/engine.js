@@ -624,7 +624,8 @@ void main() {
       const { state, goal } = this.camera;
       const steering = this.camera.pointers.size > 0 || this.camera.directed
         || Math.abs(goal.yaw - state.yaw) + Math.abs(goal.pitch - state.pitch) + Math.abs(goal.distance - state.distance) + v3.len(v3.sub(goal.target, state.target)) > 1e-3;
-      this.queue.frameTarget = steering ? 33 : 100;
+      const targetMs = steering ? 33 : 100;
+      this.queue.frameTarget = this.maxFrameTarget ? Math.min(this.maxFrameTarget, targetMs) : targetMs;
       this.queue.pump();
       if (window.__ws) {
         window.__ws.shaders = this.glu.compileStats();

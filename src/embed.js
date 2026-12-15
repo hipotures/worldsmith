@@ -88,6 +88,10 @@ void main() {
   function createViewer(canvas, opts = {}) {
     const quality = opts.quality || 'medium';
     const engine = new WS.render.Engine(canvas, { quality });
+    if (quality === 'low') {
+      engine.quality = { ...engine.quality, maxPixels: 9e5, aaFrames: 8 };
+    }
+    engine.maxFrameTarget = 24;
     engine.settings.hud = 'off';
     engine.settings.animate = opts.animate !== false;
     if (opts.exposure != null) engine.settings.exposure = opts.exposure;
@@ -208,6 +212,7 @@ void main() {
       bakerCanvas.height = 256;
       bakerEngine = new WS.render.Engine(bakerCanvas, { quality: quality === 'orrery' ? 'low' : quality });
       if (quality === 'orrery') bakerEngine.quality = { ...ORRERY_QUALITY };
+      bakerEngine.maxFrameTarget = 12;
       bakerEngine.settings.hud = 'off';
       bakerEngine.settings.animate = false;
       bakerEngine.settings.dynamicResolution = false;
@@ -285,6 +290,9 @@ void main() {
 
   function cancelBackgroundBakes() {
     bakeGeneration++;
+    if (bakerEngine && !bakerEngine.lost) {
+      bakerEngine.drop('pending');
+    }
   }
 
   function bakeEquirect(typeId, seed, overrides = null, opts = {}) {
