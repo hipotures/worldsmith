@@ -407,7 +407,7 @@ void main() {
       const cloudSrc = T.cloudSource(spec, T.composeFeatures(features, 'clouds'));
       const elevationFeatures = T.composeFeatures(features, 'elevation');
       const elevation = split ? T.elevationChain(modules, elevationFeatures, defines)
-        : single(T.elevationSource(modules, elevationFeatures), { ...modules, ...defines });
+        : single(T.elevationSource(modules, elevationFeatures), { ...defines });
       const surface = split ? T.surfaceChain(spec, T.composeFeatures(features, 'surface'), defines)
         : single(surfaceSrc.source, { ...surfaceSrc.defines, ...defines });
       const clouds = split ? T.cloudChain(spec, T.composeFeatures(features, 'clouds'), defines)
