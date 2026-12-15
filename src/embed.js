@@ -104,6 +104,8 @@ void main() {
       };
     }
     engine.maxFrameTarget = 60;
+    engine.queue.fenceTerrain = true;
+    let existingPrograms = new Set();
     engine.settings.hud = 'off';
     engine.settings.keptWorlds = opts.keptWorlds ?? 6;
     engine.settings.animate = opts.animate !== false;
@@ -147,6 +149,7 @@ void main() {
 
     const load = async (typeId, seed, overrides = null, loadOpts = {}) => {
       if (disposed) return false;
+      existingPrograms = new Set(engine.glu.programs.values());
       const spec = WS.gen.createSpec(typeId, seed, overrides || undefined);
       // Default: hold=false (promote immediately at progressive preview isReady()), stash=true (keep finished worlds in VRAM for 0ms revisit!)
       const hold = !!loadOpts.hold;
@@ -171,13 +174,27 @@ void main() {
       slowCompiler: !!engine.glu?.slowCompiler,
       bakerTimings: engine.instance?.baker?.info?.timings || null,
       shaders: engine.glu?.compileStats?.() || null,
+      newShaders: [...engine.glu.programs.values()].filter(p => !existingPrograms.has(p)).map(p => p.name),
       stashCount: engine.stash?.length || 0,
     });
 
+    // These two presets cover the most common elevation and surface sources.
+    // Schedule one at a time, only while idle and with nonblocking compile polling.
+    const warmTypes = ['desert', 'olive-marble'];
     const pumpPrewarm = () => {
       if (disposed || engine.lost) return false;
       engine.glu.pumpCompiles();
-      return engine.glu.compiling.size > 0 || engine.glu.compileQueue.length > 0;
+      const g = engine.glu;
+      if (g.compiling.size || g.compileQueue.length) return true;
+      if (state.running || !warmTypes.length || !g.ext.parallel || g.slowCompiler || g.software) return false;
+      const T = WS.gen.terrain;
+      const spec = WS.gen.createSpec(warmTypes.shift(), 42);
+      const features = T.resolveFeatures(spec);
+      const elevation = T.elevationSource(T.elevationModules(spec), T.composeFeatures(features, 'elevation'));
+      const surface = T.surfaceSource(spec, T.composeFeatures(features, 'surface'));
+      g.screenSchedule(elevation, { name: 'terra-elevation', priority: 2 });
+      g.screenSchedule(surface.source, { name: 'terra-surface', defines: surface.defines, priority: 2 });
+      return true;
     };
 
     const setQuality = (q) => {

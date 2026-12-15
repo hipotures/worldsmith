@@ -322,8 +322,8 @@ void main() {
       this.done = 0;
     }
     /** run: () => void issuing GL commands. opts: {cost=1, owner, barrier=false} */
-    push(run, { cost = 1, owner = null, barrier = false } = {}) {
-      this.tasks.push({ run, cost, owner, barrier });
+    push(run, { cost = 1, owner = null, barrier = false, fenceBefore = false } = {}) {
+      this.tasks.push({ run, cost, owner, barrier, fenceBefore });
     }
     clear(owner) {
       this.tasks = owner ? this.tasks.filter((t) => t.owner !== owner) : [];
@@ -347,6 +347,8 @@ void main() {
       if (!this.tasks.length) { this.budget = Math.min(this.budget, 4); return false; }   // the next bake starts gently
       let cost = 0;
       while (this.tasks.length && (cost === 0 || cost + this.tasks[0].cost <= this.budget)) {
+        // Let the next pump poll the fence before a potentially blocking getError().
+        if (cost > 0 && this.tasks[0].fenceBefore) break;
         const t = this.tasks.shift();
         let failed = null;
         try { t.run(); } catch (e) { failed = e; }

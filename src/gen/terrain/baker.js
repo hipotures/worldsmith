@@ -328,7 +328,7 @@ void main() {
     }
 
     /** tiled full cube-map render of `program` into `targets` */
-    bake(program, targets, uniforms, { cost = 1, tile = 512, mips = false, weight = 0 } = {}) {
+    bake(program, targets, uniforms, { cost = 1, tile = 512, mips = false, weight = 0, stage = null } = {}) {
       const gl = this.gl, glu = this.glu, size = targets.find((t) => t).width, step = Math.min(tile, size);
       const tiles = 6 * Math.ceil(size / step) ** 2;
       return new Promise((resolve, reject) => {
@@ -349,6 +349,7 @@ void main() {
                 glu.drawFullscreen();
                 gl.disable(gl.SCISSOR_TEST);
               }
+              if (stage && face === 5 && x + step >= size && y + step >= size) this.mark(stage + 'Draw' + size);
               this.step(weight / tiles);
             } catch (e) { reject(e); }
           }, { cost: Math.max(0.02, (cost * step * step) / (512 * 512)), owner: this.owner });
@@ -357,7 +358,7 @@ void main() {
           if (this.disposed) { reject(CANCEL); return; }
           if (mips) targets.forEach((t) => { if (t) t.generateMipmaps(); });
           resolve(targets);
-        }, { cost: 0.1, owner: this.owner, barrier: true });
+        }, { cost: 0.1, owner: this.owner, barrier: true, fenceBefore: !!stage && !!this.queue.fenceTerrain });
       });
     }
 
@@ -619,7 +620,7 @@ void main() {
       // same attachment layout as the final pass, so the driver builds only one pipeline for this large shader
       const scratch = [0, 1, 2, 3, 4].map(() => this.cube('rgba8', H));
       this.mark(`baseStart${H}`);
-      await this.bake(this.programs.elevation, [elev, ...scratch], this.elevationUniforms(shared, 0, H), { cost: 2.5, tile: 256, weight: weight * 0.3 });
+      await this.bake(this.programs.elevation, [elev, ...scratch], this.elevationUniforms(shared, 0, H), { stage: 'base', cost: 2.5, tile: 256, weight: weight * 0.3 });
       this.check();
       this.release(...scratch);
       this.mark(`baseSubmitted${H}`);
@@ -806,7 +807,8 @@ void main() {
       // null entries keep the output locations: the framebuffer sets those draw buffers to NONE
       const surfaceTargets = [out.albedo, out.material, useEmissive ? out.emissive : null, useLights ? out.lights : null]
         .concat(out.bed ? [out.bed] : []);
-      await this.bake(programs.surface, surfaceTargets, surfaceUniforms, { cost: 2.2, tile: 256, mips: true, weight: weight * 0.32 });
+      this.mark(`surfStart${size}`);
+      await this.bake(programs.surface, surfaceTargets, surfaceUniforms, { stage: 'surf', cost: 2.2, tile: 256, mips: true, weight: weight * 0.32 });
       this.check();
       this.mark(`surf${size}`);
       this.release(h32, ...aux, riverTex, civTex, geoA);   // free the large temporaries before the downsample and cloud pass
@@ -835,7 +837,7 @@ void main() {
       const cloudUniforms = Object.assign(T.cloudUniforms(spec, shared.layout), {
         uFootprint: 1.65 / softSize, uBaseSurf: climate.base, uHydroB: climate.hydroB, uHydroSize: climate.H, uLists: lists,
       }, T.featureUniforms(features, spec, 'clouds', { baker: this, layout: shared.layout, climate, size: softSize }, shared.featureOwned));
-      await this.bake(programs.clouds, out.cloudTint ? [out.clouds, out.cloudTint] : [out.clouds], cloudUniforms, { cost: 1.6, tile: 256, mips: true, weight: weight * 0.18 });
+      await this.bake(programs.clouds, out.cloudTint ? [out.clouds, out.cloudTint] : [out.clouds], cloudUniforms, { stage: 'clouds', cost: 1.6, tile: 256, mips: true, weight: weight * 0.18 });
       this.check();
       this.mark(`clouds${size}`);
       return out;
