@@ -653,6 +653,9 @@ void main() {
         this.emit('error', e, 'build');
       }
       if (Math.abs(progress - this.lastProgress) > 0.004 || (progress === 1 && this.lastProgress !== 1)) { this.lastProgress = progress; this.emit('progress', progress); }
+      // Hosts showing their own preview still need the queue and promotion above,
+      // but drawing the hidden old scene competes with the incoming terrain.
+      if (this.hidePrevious && (this.creating || this.pending)) return;
       if (!this.instance || this.broken) return;
       const camMoved = this.camera.update(dt);
       const resized = this.ensureTargets();

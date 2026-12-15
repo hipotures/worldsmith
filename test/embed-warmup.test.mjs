@@ -29,10 +29,27 @@ test('embedded terrain checks errors only after the draw fence signals', () => {
 });
 
 test('idle warmup schedules matching terrain sources only on parallel compilers', () => {
-  const sources = [];
+  const sources = [], targets = [];
+  let ready = false, drawCount = 0, released = 0, deleted = 0;
+  const gl = {
+    CONDITION_SATISFIED: 1, TIMEOUT_EXPIRED: 2,
+    fenceSync: () => ({}), flush() {}, bindFramebuffer() {},
+    clientWaitSync: () => ready ? 1 : 2,
+    deleteSync() { deleted++; },
+  };
   const glu = {
     compiling: new Set(), compileQueue: [], ext: {}, pumpCompiles() {},
-    screenSchedule(source, opts) { sources.push([source, JSON.stringify(opts.defines || {})]); },
+    gl, programs: new Map(), resetState() {},
+    textureCube({ size, format }) {
+      assert.equal(size, 1);
+      return { format, dispose() { released++; } };
+    },
+    framebuffer(list) { targets.push(Array.from(list, t => t.format)); },
+    drawFullscreen() { drawCount++; },
+    screenSchedule(source, opts) {
+      sources.push([source, JSON.stringify(opts.defines || {})]);
+      return { use: () => ({ set() {} }) };
+    },
   };
   WS.render.Engine = class {
     settings = {};
@@ -48,9 +65,29 @@ test('idle warmup schedules matching terrain sources only on parallel compilers'
   glu.compiling.clear();
   assert.equal(viewer.pumpPrewarm(), true);
   assert.equal(viewer.pumpPrewarm(), true);
+  assert.equal(drawCount, 1);
+  assert.equal(viewer.pumpPrewarm(), true);
+  assert.equal(drawCount, 1, 'no second draw while the fence is pending');
+  ready = true;
+  for (let n = 0; n < 6; n++) assert.equal(viewer.pumpPrewarm(), true);
   assert.equal(viewer.pumpPrewarm(), false);
-  assert.equal(sources.length, 4);
+  assert.equal(sources.length, 6);
+  assert.equal(drawCount, 6);
+  assert.equal(deleted, 6);
+  assert.equal(released, 22);
+  assert.equal(viewer.getDiagnostics().warmDraws.length, 6);
   const T = WS.gen.terrain;
+  for (const [i, id, seed] of [[0, 'desert', 53030], [3, 'jasper-marble', 56601]]) {
+    const s = WS.gen.createSpec(id, seed);
+    const f = T.resolveFeatures(s);
+    assert.ok(T.surfaceHasEmissive(s, f) && !T.surfaceHasLights(s, f) && T.cloudUsesTint(s));
+    assert.deepEqual(targets[i], ['r32f', 'rgba8', 'rgba8', 'rgba8', 'rgba8', 'rgba8']);
+    assert.deepEqual(targets[i + 1], ['srgb8a8', 'rgba8', 'r11g11b10f']);
+    assert.deepEqual(targets[i + 2], ['rgba8', 'rgba8']);
+    const clouds = T.cloudSource(s, T.composeFeatures(f, 'clouds'));
+    assert.equal(sources[i + 2][0] === clouds.source, true);
+    assert.equal(sources[i + 2][1], JSON.stringify(clouds.defines));
+  }
   for (const id of ['rust-desert', 'boreal', 'olive-marble', 'super-earth']) {
     const s = WS.gen.createSpec(id, 42);
     const f = T.resolveFeatures(s);
