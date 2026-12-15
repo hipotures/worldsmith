@@ -29,10 +29,11 @@ test('embedded terrain checks errors only after the draw fence signals', () => {
 });
 
 test('idle warmup schedules matching terrain sources only on parallel compilers', () => {
-  const sources = [], targets = [];
+  const sources = [], targets = [], buffers = [];
   let ready = false, drawCount = 0, released = 0, deleted = 0;
   const gl = {
     CONDITION_SATISFIED: 1, TIMEOUT_EXPIRED: 2,
+    NONE: 0, COLOR_ATTACHMENT0: 10, drawBuffers(list) { buffers.push(Array.from(list)); },
     fenceSync: () => ({}), flush() {}, bindFramebuffer() {},
     clientWaitSync: () => ready ? 1 : 2,
     deleteSync() { deleted++; },
@@ -97,4 +98,19 @@ test('idle warmup schedules matching terrain sources only on parallel compilers'
     const surface = T.surfaceSource(s, T.composeFeatures(f, 'surface'));
     assert.ok(sources.some(([src, defs]) => src === surface.source && defs === JSON.stringify(surface.defines)), id);
   }
+
+  // The inspector can request a particular seed after startup warmup is finished.
+  viewer.queuePrewarm('ice-giant', 1, {});
+  assert.equal(viewer.pumpPrewarm(), false);
+  viewer.queuePrewarm('fungal', 564643, {});
+  viewer.queuePrewarm('badlands', 372997, { moons: [] });
+  for (let n = 0; n < 4; n++) assert.equal(viewer.pumpPrewarm(), true);
+  assert.equal(viewer.pumpPrewarm(), false);
+  assert.deepEqual(buffers, [[10, 11, 12, 0, 14]]);
+  assert.equal(viewer.getDiagnostics().warmDraws.at(-1), 'badlands#372997/clouds');
+  glu.screenSchedule = () => ({ checked: true });
+  viewer.queuePrewarm('badlands', 21049, {});
+  assert.equal(viewer.pumpPrewarm(), true);
+  assert.equal(viewer.pumpPrewarm(), false);
+  assert.equal(drawCount, 9);
 });
