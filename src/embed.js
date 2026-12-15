@@ -195,6 +195,8 @@ void main() {
       rendererName: engine.glu?.rendererName || '',
       slowCompiler: !!engine.glu?.slowCompiler,
       bakerTimings: engine.instance?.baker?.info?.timings || null,
+      pendingAtLayout: engine.instance?.baker?.info?.pendingAtLayout,
+      queuedBeforeBase: engine.instance?.baker?.info?.queuedBeforeBase,
       shaders: engine.glu?.compileStats?.() || null,
       warmDraws: completedDraws.slice(),
       newShaders: [...engine.glu.programs.values()].filter(p => !existingPrograms.has(p)).map(p => p.name),

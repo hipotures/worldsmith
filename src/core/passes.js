@@ -285,7 +285,11 @@
 
     /** resolves (with the manager) once every needed pass is compiled and checked; rejects with the error of a pass that
      *  is not optional. Replaces glu.compileAll for the bakes: their programs come through the manager like the rest. */
-    whenReady(state = {}, { pollMs = 16 } = {}) {
+    whenReady(state = {}, { pollMs = 16, ids = null } = {}) {
+      // Keep compilation moving for all passes, but allow a consumer to wait
+      // only for its immediate dependencies. Unknown IDs are programming errors.
+      const required = ids ? ids.map(id => this.entries.get(id)) : this.order;
+      if (required.includes(undefined)) return Promise.reject(new Error('Unknown pass in whenReady'));
       return new Promise((resolve, reject) => {
         const poll = () => {
           try {
@@ -296,7 +300,7 @@
             }
             this.sync(state);
             if (this.glu.pumpCompiles) this.glu.pumpCompiles();   // the queue also moves when no frame loop pumps it (tiled export)
-            if (this.order.every((e) => !e.needed || e.degraded || (e.readyProgram && !e.pendingProgram))) { resolve(this); return; }
+            if (required.every((e) => !e.needed || e.degraded || (e.readyProgram && !e.pendingProgram))) { resolve(this); return; }
           } catch (e) { reject(e); return; }
           setTimeout(poll, pollMs);
         };

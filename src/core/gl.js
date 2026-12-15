@@ -322,8 +322,11 @@ void main() {
       this.done = 0;
     }
     /** run: () => void issuing GL commands. opts: {cost=1, owner, barrier=false} */
-    push(run, { cost = 1, owner = null, barrier = false, fenceBefore = false } = {}) {
-      this.tasks.push({ run, cost, owner, barrier, fenceBefore });
+    push(run, { cost = 1, owner = null, barrier = false, fenceBefore = false, beforeOwner = null } = {}) {
+      const item = { run, cost, owner, barrier, fenceBefore };
+      const index = beforeOwner ? this.tasks.findIndex(t => t.owner === beforeOwner) : -1;
+      if (index < 0) this.tasks.push(item);
+      else this.tasks.splice(index, 0, item);
     }
     clear(owner) {
       this.tasks = owner ? this.tasks.filter((t) => t.owner !== owner) : [];

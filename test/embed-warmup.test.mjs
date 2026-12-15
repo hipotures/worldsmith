@@ -114,3 +114,43 @@ test('idle warmup schedules matching terrain sources only on parallel compilers'
   assert.equal(viewer.pumpPrewarm(), false);
   assert.equal(drawCount, 9);
 });
+
+test('coarse terrain tasks can precede full sky tiles without reversing face order', () => {
+  const q = new WS.core.gl.TaskQueue({});
+  const sky = {}, terrain = {}, events = [];
+  const add = (name, owner, beforeOwner) => q.push(() => events.push(name), { owner, beforeOwner });
+  add('sky1', sky);
+  add('sky2', sky);
+  add('face1', terrain, sky);
+  add('face2', terrain, sky);
+  add('read', terrain, sky);
+  add('later', terrain);
+  for (const task of q.tasks) task.run();
+  assert.deepEqual(events, ['face1', 'face2', 'read', 'sky1', 'sky2', 'later']);
+  q.clear(terrain);
+  assert.equal(q.pending(), 2);
+});
+
+test('early terrain starts while later programs are pending and waits before their use', async () => {
+  const ready = new Set(['elevation']);
+  const scheduled = [];
+  const glu = {
+    screenSchedule(id) {
+      scheduled.push(id);
+      return { ready: () => ready.has(id), check() {}, name: id };
+    },
+  };
+  const manager = new WS.core.Passes.Manager(glu,
+    ['elevation', 'surface', 'clouds'].map(id => ({ id, program: () => ({ fs: id }) })));
+  await manager.whenReady({}, { ids: ['elevation'] });
+  assert.deepEqual(scheduled, ['elevation', 'surface', 'clouds']);
+  assert.equal(manager.programOf('surface'), null);
+  ready.add('surface');
+  await manager.whenReady({}, { ids: ['surface'] });
+  assert.equal(manager.programOf('surface').name, 'surface');
+  assert.equal(manager.programOf('clouds'), null);
+  ready.add('clouds');
+  await manager.whenReady();
+  assert.equal(manager.programOf('clouds').name, 'clouds');
+  await assert.rejects(manager.whenReady({}, { ids: ['typo'] }), /Unknown pass/);
+});
