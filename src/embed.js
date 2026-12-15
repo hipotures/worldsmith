@@ -89,7 +89,17 @@ void main() {
     const quality = opts.quality || 'medium';
     const engine = new WS.render.Engine(canvas, { quality });
     if (quality === 'low') {
-      engine.quality = { ...engine.quality, maxPixels: 9e5, aaFrames: 8 };
+      // Fast 64px progressive preview -> 256px refined surface, with enough march/shadow steps to avoid terminator dither artifacts
+      engine.quality = {
+        ...engine.quality,
+        previewSize: 64,
+        cubeSize: 256,
+        marchSteps: 64,
+        shadowSteps: 20,
+        atmoSteps: 20,
+        maxPixels: 1.2e6,
+        aaFrames: 12,
+      };
     }
     engine.maxFrameTarget = 24;
     engine.settings.hud = 'off';
@@ -136,8 +146,10 @@ void main() {
     const load = async (typeId, seed, overrides = null, loadOpts = {}) => {
       if (disposed) return false;
       const spec = WS.gen.createSpec(typeId, seed, overrides || undefined);
-      const hold = loadOpts.hold !== false;
-      const ok = await engine.load(spec, { hold, keepCamera: !!loadOpts.keepCamera });
+      // Default: hold=false (promote immediately at progressive preview isReady()), stash=true (keep finished worlds in VRAM for 0ms revisit!)
+      const hold = !!loadOpts.hold;
+      const stash = loadOpts.stash !== false;
+      const ok = await engine.load(spec, { hold, stash, keepCamera: !!loadOpts.keepCamera });
       engine.invalidate();
       return ok;
     };
